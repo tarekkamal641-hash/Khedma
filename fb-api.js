@@ -1,0 +1,593 @@
+/* fb-api.js — طبقة البيانات لنسخة Firebase (Spark). المرحلة 1:
+   دخول/حساب جديد، الفصول، المخدومين، الحضور، أعياد الميلاد.
+   بتستبدل الاتصال بـ Apps Script: كل الدوال بترجع نفس الأشكال اللي الواجهة متعودة عليها. */
+(function (root) {
+  "use strict";
+
+  var ROLE_CLASS = "خادم فصل", ROLE_STAGE = "أمين مرحلة", ROLE_ADMIN = "أمين خدمة";
+  var MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+  var COUNTRY_CODE = "20";
+  var CACHE_MS = 30000;
+
+  function FBError(msg, extra) { var e = new Error(msg); if (extra) for (var k in extra) e[k] = extra[k]; return e; }
+
+  // ============ أدوات نصوص ============
+  function normalizeArabic(s) {
+    return (s || "").toString()
+      .replace(/[​-‏‪-‮⁦-⁩﻿]/g, "")
+      .replace(/[ً-ٰٟـ]/g, "")
+      .replace(/[أإآٱ]/g, "ا").replace(/ؤ/g, "و").replace(/ئ/g, "ي").replace(/ى/g, "ي").replace(/ة/g, "ه")
+      .replace(/\s+/g, " ").trim().toLowerCase();
+  }
+  function trim(s) { return (s == null ? "" : s).toString().trim(); }
+  // مفتاح الفصل: الاسم بعد التطبيع ومن غير مسافات ولا "/" (عشان يصلح كجزء من اسم مستند)
+  function clsKey(c) { return normalizeArabic(c).replace(/[\s\/\\.#$\[\]]+/g, "-"); }
+  function ridOf(stage, cls) { return trim(stage) + "__" + clsKey(cls); }
+  function toWa(raw) {
+    var d = (raw || "").toString().replace(/\D/g, "");
+    if (!d) return "";
+    if (d.indexOf("00") === 0) d = d.substring(2);
+    else if (d.charAt(0) === "0") d = COUNTRY_CODE + d.substring(1);
+    else if (COUNTRY_CODE === "20" && d.length === 10 && d.charAt(0) === "1") d = "20" + d;
+    return d;
+  }
+  function isoDate(d) {
+    var m = d.getMonth() + 1, day = d.getDate();
+    return d.getFullYear() + "-" + (m < 10 ? "0" : "") + m + "-" + (day < 10 ? "0" : "") + day;
+  }
+  function birthMD(v) {
+    if (!v) return null;
+    var s = v.toString(), m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return { month: +m[2], day: +m[3] };
+    var dmy = s.trim().match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+    if (dmy && +dmy[2] >= 1 && +dmy[2] <= 12) return { month: +dmy[2], day: +dmy[1] };
+    return null;
+  }
+  function randId() {
+    var a = "", c = "abcdefghijklmnopqrstuvwxyz0123456789";
+    for (var i = 0; i < 12; i++) a += c.charAt(Math.floor(Math.random() * c.length));
+    return a;
+  }
+  function pageOf(list, offset, limit) {
+    limit = Number(limit);
+    if (!limit || limit < 1) return list;
+    offset = Math.max(0, Number(offset) || 0);
+    limit = Math.min(limit, 200);
+    return { items: list.slice(offset, offset + limit), total: list.length, offset: offset, hasMore: offset + limit < list.length };
+  }
+
+  // ============ سنة الخدمة والجمع (نفس منطق Code.gs) ============
+  function serviceYearStart(now) { return now.getMonth() >= 9 ? now.getFullYear() : now.getFullYear() - 1; }
+  function serviceYearFridays(start) {
+    var out = [], d = new Date(start, 9, 1);
+    while (d.getDay() !== 5) d.setDate(d.getDate() + 1);
+    var end = new Date(start + 1, 8, 30);
+    while (d <= end) { out.push(isoDate(d)); d.setDate(d.getDate() + 7); }
+    return out;
+  }
+  function lastFridayOnOrBefore(now) {
+    var back = (now.getDay() - 5 + 7) % 7;
+    return isoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - back));
+  }
+  function resolveAttendanceDate(user, nowOverride) {
+    var now = nowOverride || new Date();
+    if (user.role === ROLE_CLASS) {
+      if (now.getDay() !== 5) throw FBError("تسجيل الحضور بيشتغل يوم الجمعة بس");
+      return isoDate(now);
+    }
+    var d = lastFridayOnOrBefore(now), today = isoDate(now);
+    var past = serviceYearFridays(serviceYearStart(now)).filter(function (x) { return x <= today; });
+    if (past.indexOf(d) === -1) throw FBError("مفيش جمعة سابقة في سنة الخدمة الحالية");
+    return d;
+  }
+
+  // ============ طبقة التخزين (adapter) — بتتبدّل بنسخة وهمية في الاختبار ============
+  var DEL = { __del: true };
+  function UNION(a) { return { __union: a }; }
+  function REMOVE(a) { return { __remove: a }; }
+
+  function makeFirestoreStore(firebase, db) {
+    var F = firebase.firestore.FieldValue;
+    function conv(v) {
+      if (v && v.__del) return F.delete();
+      if (v && v.__union) return F.arrayUnion.apply(F, v.__union);
+      if (v && v.__remove) return F.arrayRemove.apply(F, v.__remove);
+      return v;
+    }
+    function convObj(o) { var r = {}; Object.keys(o).forEach(function (k) { r[k] = conv(o[k]); }); return r; }
+    return {
+      get: function (path) { return db.doc(path).get().then(function (s) { return s.exists ? s.data() : null; }); },
+      commit: function (ops) {
+        var b = db.batch();
+        ops.forEach(function (o) {
+          var ref = db.doc(o.path);
+          if (o.op === "set") b.set(ref, convObj(o.data), o.merge ? { merge: true } : {});
+          else if (o.op === "update") b.update(ref, convObj(o.data));
+          else if (o.op === "delete") b.delete(ref);
+        });
+        return b.commit();
+      }
+    };
+  }
+
+  // ============ الواجهة ============
+  function create(opts) {
+    var store = opts.store, auth = opts.auth, SVC = opts.service || "main", nowFn = opts.now || function () { return new Date(); };
+    var sha = opts.sha256;
+    var me = null;                       // مستند المستخدم الحالي
+    var cache = {};                      // مستندات اتقرت (روستر/فهرس/هيكل)
+    function P(x) { return "services/" + SVC + "/" + x; }
+
+    function cget(path) {
+      var h = cache[path];
+      if (h && nowFn().getTime() - h.t < CACHE_MS) return Promise.resolve(h.v);
+      return store.get(path).then(function (v) { cache[path] = { t: nowFn().getTime(), v: v }; return v; });
+    }
+    function cdrop() { cache = {}; }
+    function commit(ops) { return store.commit(ops).then(function (r) { cdrop(); return r; }); }
+
+    // ---------- الحسابات ----------
+    function emailOf(username) {
+      return sha(normUser(username)).then(function (h) { return "u" + h.substring(0, 40) + "@asret-app.example"; });
+    }
+    function normUser(u) { return trim(u).toLowerCase(); }
+    function pub(u) { return { username: u.username, name: u.name, role: u.role, stage: u.stage || "", cls: u.cls || "", svc: u.svc || SVC }; }
+
+    function loadMe(force) {
+      if (me && !force) return Promise.resolve(me);
+      return auth.ready().then(function (uid) {
+        if (!uid) throw FBError("AUTH_REQUIRED");
+        return store.get("users/" + uid).then(function (u) {
+          if (!u) throw FBError("AUTH_REQUIRED");
+          me = u; me.uid = uid; return me;
+        });
+      });
+    }
+
+    function friendlyAuth(e) {
+      var c = (e && e.code) || "";
+      if (c === "auth/invalid-credential" || c === "auth/wrong-password" || c === "auth/user-not-found" || c === "auth/invalid-login-credentials") return FBError("اسم المستخدم أو كلمة السر غلط");
+      if (c === "auth/too-many-requests") return FBError("محاولات كتير. استنى شوية وجرّب تاني");
+      if (c === "auth/email-already-in-use") return FBError("اسم المستخدم ده موجود بالفعل");
+      if (c === "auth/network-request-failed") return FBError("الاتصال بطيء دلوقتي. جرّب تاني بعد لحظات", { transient: true });
+      if (c === "auth/weak-password") return FBError("كلمة السر لازم 6 حروف أو أرقام على الأقل");
+      return FBError("حصل خطأ. جرّب تاني بعد لحظات", { transient: true });
+    }
+
+    function signIn(username, password) {
+      if (!trim(username) || !password) return Promise.reject(FBError("اكتب اسم المستخدم وكلمة السر"));
+      return emailOf(username).then(function (em) { return auth.signIn(em, password); }).then(function () {
+        me = null; return loadMe(true);
+      }).then(function (u) { return { token: "fb", user: pub(u) }; }, function (e) {
+        if (e && e.message === "AUTH_REQUIRED") return Promise.reject(FBError("الحساب ده مش متفعّل. كلّم أمين الخدمة"));
+        return Promise.reject(e && e.code ? friendlyAuth(e) : e);
+      });
+    }
+
+    function signUp(p) {
+      p = p || {};
+      var name = trim(p.name), username = trim(p.username), password = (p.password || "").toString(), role = trim(p.role);
+      var stage = trim(p.stage), cls = trim(p.cls), code = trim(p.code), phone = trim(p.phone), birth = trim(p.birth);
+      var address = trim(p.address), qual = trim(p.qualification);
+      if (!name) return Promise.reject(FBError("اكتب الاسم"));
+      if (username.length < 3) return Promise.reject(FBError("اسم المستخدم لازم 3 حروف على الأقل"));
+      if (password.length < 6) return Promise.reject(FBError("كلمة السر لازم 6 حروف أو أرقام على الأقل"));
+      if ([ROLE_CLASS, ROLE_STAGE, ROLE_ADMIN].indexOf(role) === -1) return Promise.reject(FBError("اختار نوع الخدمة"));
+      if (!phone) return Promise.reject(FBError("اكتب رقم التليفون"));
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(birth)) return Promise.reject(FBError("اختار تاريخ الميلاد"));
+      if (!address) return Promise.reject(FBError("اكتب العنوان"));
+      if (!qual) return Promise.reject(FBError("اكتب المؤهل الدراسي"));
+      if (!code) return Promise.reject(FBError("اكتب كود التسجيل"));
+      if (role !== ROLE_ADMIN && !stage) return Promise.reject(FBError("اختار المرحلة"));
+      if (role === ROLE_CLASS && !cls) return Promise.reject(FBError("اكتب اسم الفصل"));
+      if (role === ROLE_ADMIN) { stage = ""; cls = ""; }
+      if (role === ROLE_STAGE) cls = "";
+      var uid;
+      return emailOf(username).then(function (em) { return auth.create(em, password); }).then(function (id) {
+        uid = id;
+        var doc = { username: username, name: name, role: role, svc: SVC, stage: stage, cls: cls, clsKey: clsKey(cls),
+                    phone: phone, birth: birth, address: address, qualification: qual, signupCode: code, createdAt: nowFn().toISOString() };
+        return store.commit([{ op: "set", path: "users/" + uid, data: doc }]);
+      }).then(function () {
+        // الكود بيتمسح من المستند بعد ما اتتحقق منه (لو فشل المسح مش مشكلة)
+        return store.commit([{ op: "update", path: "users/" + uid, data: { signupCode: DEL } }]).catch(function () {});
+      }).then(function () {
+        me = null; return loadMe(true);
+      }).then(function (u) { return { token: "fb", user: pub(u) }; }, function (e) {
+        if (uid) { return auth.removeCurrent().catch(function () {}).then(function () {
+          return Promise.reject(FBError("كود التسجيل غلط أو بيانات الحساب مش مظبوطة")); }); }
+        return Promise.reject(e && e.code ? friendlyAuth(e) : e);
+      });
+    }
+
+    function signOut() { me = null; cdrop(); return auth.signOut(); }
+
+    // ---------- الهيكل (مراحل وفصول) ----------
+    function getStructure() {
+      return cget(P("public/structure")).then(function (d) { return (d && d.stages) || {}; });
+    }
+    function structureOps(stage, cls) {
+      var m = {}; m[trim(stage)] = {}; m[trim(stage)][clsKey(cls)] = trim(cls);
+      return { op: "set", path: P("public/structure"), data: { stages: m }, merge: true };
+    }
+    function getPublicClasses(stage) {
+      return getStructure().then(function (st) { return classesOf(st, trim(stage)); });
+    }
+    function classesOf(st, stage) {
+      var set = {};
+      Object.keys(st).forEach(function (s) {
+        if (stage && s !== stage) return;
+        Object.keys(st[s]).forEach(function (k) { if (st[s][k]) set[st[s][k]] = true; });
+      });
+      return Object.keys(set).sort();
+    }
+
+    // ---------- الصلاحيات (نفس منطق السيرفر القديم، والـ Rules بتفرضها فعلياً) ----------
+    function scopeOf(u, stage, cls) {
+      return {
+        stage: u.role === ROLE_ADMIN ? trim(stage) : u.stage,
+        cls: u.role === ROLE_CLASS ? u.cls : trim(cls)
+      };
+    }
+    function inScope(u, stage, cls) {
+      if (u.role === ROLE_ADMIN) return true;
+      if (trim(stage) !== u.stage) return false;
+      if (u.role === ROLE_CLASS) return clsKey(cls) === clsKey(u.cls);
+      return true;
+    }
+
+    // ---------- المخدومين: الروستر (مستند لكل فصل) ----------
+    function rosterRids(u, stage, cls) {
+      var sc = scopeOf(u, stage, cls);
+      if (sc.stage && sc.cls) return Promise.resolve([{ rid: ridOf(sc.stage, sc.cls), stage: sc.stage }]);
+      return getStructure().then(function (st) {
+        var out = [];
+        Object.keys(st).forEach(function (s) {
+          if (sc.stage && s !== sc.stage) return;
+          Object.keys(st[s]).forEach(function (k) {
+            if (sc.cls && k !== clsKey(sc.cls)) return;
+            out.push({ rid: s + "__" + k, stage: s });
+          });
+        });
+        return out;
+      });
+    }
+    // بترجّع [{sid, rid, rec}] لكل المخدومين في نطاق المستخدم
+    function loadStudents(u, stage, cls) {
+      return rosterRids(u, stage, cls).then(function (list) {
+        return Promise.all(list.map(function (x) {
+          return cget(P("rosters/" + x.rid)).then(function (d) {
+            var out = [], s = (d && d.students) || {};
+            Object.keys(s).forEach(function (sid) { out.push({ sid: sid, rid: x.rid, rec: s[sid] }); });
+            return out;
+          });
+        }));
+      }).then(function (arr) { return [].concat.apply([], arr); });
+    }
+    function nameOf(x) { return trim(x.rec["الاسم"]); }
+    function byName(a, b) { var x = normalizeArabic(nameOf(a)), y = normalizeArabic(nameOf(b)); return x < y ? -1 : (x > y ? 1 : 0); }
+
+    function getStudentsByFilter(u, stage, cls) {
+      return loadStudents(u, stage, cls).then(function (l) { return l.sort(byName).map(nameOf); });
+    }
+    function getRoster(u, stage, cls, query, offset, limit) {
+      var tokens = normalizeArabic(query || "") ? normalizeArabic(query).split(" ") : [];
+      return loadStudents(u, stage, cls).then(function (l) {
+        l = l.filter(function (x) {
+          var n = normalizeArabic(nameOf(x));
+          for (var i = 0; i < tokens.length; i++) if (n.indexOf(tokens[i]) === -1) return false;
+          return !!nameOf(x);
+        }).sort(byName).map(function (x) {
+          return { name: nameOf(x), stage: x.rec["المرحلة"] || "", address: x.rec["العنوان"] || "", phone: x.rec["رقم التليفون"] || "", waPhone: toWa(x.rec["رقم التليفون"]) };
+        });
+        return pageOf(l, offset, limit);
+      });
+    }
+    function getBirthdays(u, stage, cls, query, fromDate, toDate) {
+      var tokens = normalizeArabic(query || "") ? normalizeArabic(query).split(" ") : [];
+      var from = birthMD(fromDate), to = birthMD(toDate);
+      var fromNum = from ? from.month * 100 + from.day : null, toNum = to ? to.month * 100 + to.day : null;
+      return loadStudents(u, stage, cls).then(function (l) {
+        var res = [];
+        l.forEach(function (x) {
+          var n = normalizeArabic(nameOf(x));
+          for (var i = 0; i < tokens.length; i++) if (n.indexOf(tokens[i]) === -1) return;
+          var md = birthMD(x.rec["تاريخ الميلاد"]);
+          if (!md) return;
+          res.push({ name: nameOf(x), stage: x.rec["المرحلة"] || "", className: x.rec["الفصل"] || "", waPhone: toWa(x.rec["رقم التليفون"]),
+                     day: md.day, month: md.month, monthName: MONTHS[md.month - 1], num: md.month * 100 + md.day });
+        });
+        if (fromNum !== null && toNum !== null) {
+          res = res.filter(function (r) { return fromNum <= toNum ? (r.num >= fromNum && r.num <= toNum) : (r.num >= fromNum || r.num <= toNum); });
+        }
+        var t = nowFn(), base = fromNum !== null ? fromNum : (t.getMonth() + 1) * 100 + t.getDate();
+        res.sort(function (a, b) { return ((a.num - base + 1300) % 1300) - ((b.num - base + 1300) % 1300); });
+        return res;
+      });
+    }
+
+    // ---------- فهرس الأسماء (مستند لكل مرحلة): للبحث السريع وكشف التكرار ----------
+    function getIdx(stage) { return cget(P("idx/" + stage)).then(function (d) { return (d && d.e) || {}; }); }
+    function idxEntry(rec, rid) { return { n: normalizeArabic(rec["الاسم"]), nm: trim(rec["الاسم"]), rid: rid, cls: trim(rec["الفصل"]) }; }
+
+    function searchStudents(u, query, stage) {
+      var q = normalizeArabic(query);
+      if (!q) return Promise.resolve([]);
+      var tokens = q.split(" ");
+      var sc = scopeOf(u, stage, "");
+      var stagesP = sc.stage ? Promise.resolve([sc.stage]) : getStructure().then(function (st) { return Object.keys(st); });
+      return stagesP.then(function (stages) {
+        return Promise.all(stages.map(function (s) { return getIdx(s); }));
+      }).then(function (idxs) {
+        var hits = [];
+        idxs.forEach(function (idx) {
+          Object.keys(idx).forEach(function (sid) {
+            var e = idx[sid];
+            if (u.role === ROLE_CLASS && clsKey(e.cls) !== clsKey(u.cls)) return;
+            if (tokens.every(function (t) { return e.n.indexOf(t) !== -1; })) hits.push({ sid: sid, e: e });
+          });
+        });
+        var exact = hits.filter(function (h) { return h.e.n === q; });
+        hits = exact.length ? [exact[0]] : hits.slice(0, 15);
+        var rids = {}; hits.forEach(function (h) { rids[h.e.rid] = true; });
+        return Promise.all(Object.keys(rids).map(function (rid) {
+          return cget(P("rosters/" + rid)).then(function (d) { return [rid, d]; });
+        })).then(function (pairs) {
+          var docs = {}; pairs.forEach(function (p) { docs[p[0]] = p[1]; });
+          var out = [];
+          hits.forEach(function (h) {
+            var d = docs[h.e.rid], rec = d && d.students && d.students[h.sid];
+            if (rec) out.push(rec);
+          });
+          return out;
+        });
+      });
+    }
+
+    // ---------- حفظ مخدوم ----------
+    var FIELDS = ["الاسم", "رقم التليفون", "تاريخ الميلاد", "العنوان", "أب الاعتراف", "الفصل", "المرحلة"];
+    function cleanRec(data) {
+      var r = {};
+      FIELDS.forEach(function (f) { r[f] = trim(data[f]); });
+      return r;
+    }
+    function rosterOpsAdd(rid, stage, cls, sid, rec) {
+      var students = {}; students[sid] = rec;
+      return { op: "set", path: P("rosters/" + rid), data: { svc: SVC, stage: stage, cls: cls, clsKey: clsKey(cls), students: students }, merge: true };
+    }
+    function rosterOpsRemove(rid, sid) {
+      var d = {}; d["students." + sid] = DEL;
+      return { op: "update", path: P("rosters/" + rid), data: d };
+    }
+    function idxOpsSet(stage, sid, entry) {
+      var e = {}; e[sid] = entry;
+      return { op: "set", path: P("idx/" + stage), data: { e: e }, merge: true };
+    }
+    function idxOpsRemove(stage, sid) {
+      var d = {}; d["e." + sid] = DEL;
+      return { op: "update", path: P("idx/" + stage), data: d };
+    }
+
+    function saveStudent(u, data) {
+      data = data || {};
+      if (u.role !== ROLE_ADMIN) { delete data.originalStage; data["المرحلة"] = u.stage; }
+      if (u.role === ROLE_CLASS) data["الفصل"] = u.cls;
+      var rec = cleanRec(data);
+      if (!rec["المرحلة"]) return Promise.reject(FBError("اختار المرحلة"));
+      if (!rec["الاسم"]) return Promise.reject(FBError("الاسم مطلوب"));
+      if (!rec["الفصل"]) return Promise.reject(FBError("اكتب الفصل"));
+      var stage = rec["المرحلة"], cls = rec["الفصل"], rid = ridOf(stage, cls), nameN = normalizeArabic(rec["الاسم"]);
+      var originalName = trim(data.originalName);
+
+      // ----- تعديل مخدوم موجود (نفس المخدوم حتى لو الاسم أو الفصل أو المرحلة اتغيّروا) -----
+      if (originalName && !data.isNew) {
+        var oldStage = u.role === ROLE_ADMIN ? trim(data.originalStage || stage) : u.stage;
+        var oldN = normalizeArabic(originalName);
+        return getIdx(oldStage).then(function (idx) {
+          var found = null;
+          Object.keys(idx).forEach(function (sid) {
+            if (!found && idx[sid].n === oldN && inScope(u, oldStage, idx[sid].cls)) found = { sid: sid, e: idx[sid] };
+          });
+          if (!found) throw FBError("المخدوم ده مش موجود بالاسم القديم (ممكن يكون اتعدّل أو اتحذف). ابحث عنه من جديد.");
+          if (oldN !== nameN) {
+            var clash = Object.keys(idx).some(function (sid) { return sid !== found.sid && idx[sid].n === nameN; });
+            if (clash) throw FBError("الاسم ده مستخدم لمخدوم تاني. اكتب اسم مختلف");
+          }
+          var ops = [], oldRid = found.e.rid;
+          if (oldRid !== rid || oldStage !== stage) {
+            ops.push(rosterOpsRemove(oldRid, found.sid));
+            if (oldStage !== stage) ops.push(idxOpsRemove(oldStage, found.sid));
+          }
+          ops.push(rosterOpsAdd(rid, stage, cls, found.sid, rec));
+          ops.push(idxOpsSet(stage, found.sid, idxEntry(rec, rid)));
+          ops.push(structureOps(stage, cls));
+          return commit(ops).then(function () { return { status: "updated" }; });
+        });
+      }
+
+      // ----- مخدوم جديد -----
+      return getIdx(stage).then(function (idx) {
+        var sameClass = null, others = [];
+        Object.keys(idx).forEach(function (sid) {
+          if (idx[sid].n !== nameN) return;
+          if (idx[sid].rid === rid) sameClass = sid; else others.push({ sid: sid, e: idx[sid] });
+        });
+        if (sameClass) {   // نفس الاسم في نفس الفصل: بنحدّث بياناته (زي الشيت)
+          return commit([rosterOpsAdd(rid, stage, cls, sameClass, rec), idxOpsSet(stage, sameClass, idxEntry(rec, rid)), structureOps(stage, cls)])
+            .then(function () { return { status: "updated" }; });
+        }
+        if (others.length) {
+          if (u.role === ROLE_CLASS) throw FBError("المخدوم ده مسجل في فصل تاني. كلّم أمين المرحلة عشان ينقله لفصلك");
+          if (others.length > 1) throw FBError("الاسم ده مكرر في أكتر من فصل. عدّله من صفحة المخدوم");
+          var o = others[0];   // نقل مباشر لأمين المرحلة/الخدمة
+          return cget(P("rosters/" + o.e.rid)).then(function (d) {
+            var old = (d && d.students && d.students[o.sid]) || {};
+            var moved = {}; FIELDS.forEach(function (f) { moved[f] = old[f] || ""; });
+            moved["الفصل"] = cls; moved["المرحلة"] = stage;
+            return commit([rosterOpsRemove(o.e.rid, o.sid), rosterOpsAdd(rid, stage, cls, o.sid, moved),
+                           idxOpsSet(stage, o.sid, idxEntry(moved, rid)), structureOps(stage, cls)])
+              .then(function () { return { status: "moved", fromClass: o.e.cls, toClass: cls }; });
+          });
+        }
+        var sid = randId();
+        return commit([rosterOpsAdd(rid, stage, cls, sid, rec), idxOpsSet(stage, sid, idxEntry(rec, rid)), structureOps(stage, cls)])
+          .then(function () { return { status: "added" }; });
+      });
+    }
+
+    function deleteStudent(u, name) {
+      var target = normalizeArabic(name);
+      if (!target) return Promise.reject(FBError("اسم المخدوم مطلوب"));
+      var sc = scopeOf(u, "", "");
+      var stagesP = sc.stage ? Promise.resolve([sc.stage]) : getStructure().then(function (st) { return Object.keys(st); });
+      return stagesP.then(function (stages) {
+        return Promise.all(stages.map(function (s) { return getIdx(s).then(function (idx) { return { s: s, idx: idx }; }); }));
+      }).then(function (all) {
+        var found = null;
+        all.forEach(function (x) {
+          Object.keys(x.idx).forEach(function (sid) {
+            var e = x.idx[sid];
+            if (!found && e.n === target && inScope(u, x.s, e.cls)) found = { s: x.s, sid: sid, e: e };
+          });
+        });
+        if (!found) throw FBError("المخدوم ده مش موجود");
+        return commit([rosterOpsRemove(found.e.rid, found.sid), idxOpsRemove(found.s, found.sid)]).then(function () { return { status: "deleted" }; });
+      });
+    }
+
+    // ---------- الحضور (مستند لكل فصل في كل جمعة) ----------
+    function attPath(date, rid) { return P("att/" + date + "__" + rid); }
+    function getAttendanceDates(u) {
+      var now = nowFn(), out = { today: isoDate(now), isFriday: now.getDay() === 5, canRecord: true, date: "", reason: "" };
+      try { out.date = resolveAttendanceDate(u, now); } catch (e) { out.canRecord = false; out.reason = e.message; }
+      return Promise.resolve(out);
+    }
+    function getPresentOnDate(u, stage, cls) {
+      var date;
+      try { date = resolveAttendanceDate(u, nowFn()); } catch (e) { return Promise.resolve([]); }
+      return loadStudents(u, stage, cls).then(function (students) {
+        var rids = {}; students.forEach(function (s) { rids[s.rid] = true; });
+        return Promise.all(Object.keys(rids).map(function (rid) {
+          return store.get(attPath(date, rid)).then(function (d) { return [rid, (d && d.present) || []]; });
+        })).then(function (pairs) {
+          var present = {}; pairs.forEach(function (p) { p[1].forEach(function (sid) { present[p[0] + "|" + sid] = true; }); });
+          return students.filter(function (s) { return present[s.rid + "|" + s.sid]; }).sort(byName).map(nameOf);
+        });
+      });
+    }
+    // الأسماء غالباً من فصل اتحمّل لسه: نستخدم الروستر المحفوظ مؤقتاً، ولو ناقص نحمّل النطاق كله
+    function studentsForNames(u, names) {
+      var pre = P("rosters/"), all = [];
+      Object.keys(cache).forEach(function (k) {
+        if (k.indexOf(pre) !== 0 || !cache[k].v) return;
+        var rid = k.substring(pre.length), s = cache[k].v.students || {};
+        if (!inScope(u, cache[k].v.stage, cache[k].v.cls)) return;
+        Object.keys(s).forEach(function (sid) { all.push({ sid: sid, rid: rid, rec: s[sid] }); });
+      });
+      var have = {}; all.forEach(function (x) { have[normalizeArabic(nameOf(x))] = true; });
+      var ok = names.every(function (n) { return have[normalizeArabic(n)]; });
+      if (ok && all.length) return Promise.resolve(all);
+      return loadStudents(u, u.role === ROLE_ADMIN ? "" : u.stage, u.role === ROLE_CLASS ? u.cls : "");
+    }
+    function submitAttendance(u, names, unmarks) {
+      var date;
+      try { date = resolveAttendanceDate(u, nowFn()); } catch (e) { return Promise.reject(e); }
+      return studentsForNames(u, (names || []).concat(unmarks || [])).then(function (students) {
+        var lookup = {};
+        students.forEach(function (s) { var k = normalizeArabic(nameOf(s)); (lookup[k] = lookup[k] || []).push(s); });
+        var marked = [], unmarked = [], notFound = [], byRid = {};
+        function slot(s) { return byRid[s.rid] || (byRid[s.rid] = { stage: s.rec["المرحلة"], cls: s.rec["الفصل"], add: [], rem: [] }); }
+        (names || []).forEach(function (n) { var l = lookup[normalizeArabic(n)]; if (!l) { notFound.push(n); return; } l.forEach(function (s) { slot(s).add.push(s.sid); }); marked.push(trim(n)); });
+        (unmarks || []).forEach(function (n) { var l = lookup[normalizeArabic(n)]; if (!l) { notFound.push(n); return; } l.forEach(function (s) { slot(s).rem.push(s.sid); }); unmarked.push(trim(n)); });
+        var ops = [];
+        Object.keys(byRid).forEach(function (rid) {
+          var b = byRid[rid], base = { svc: SVC, date: date, stage: b.stage, cls: b.cls, clsKey: clsKey(b.cls) };
+          if (b.add.length) { var d1 = {}; for (var k in base) d1[k] = base[k]; d1.present = UNION(b.add); ops.push({ op: "set", path: attPath(date, rid), data: d1, merge: true }); }
+          if (b.rem.length) {
+            var d2 = {}; for (var k2 in base) d2[k2] = base[k2]; d2.present = REMOVE(b.rem);
+            ops.push({ op: "set", path: attPath(date, rid), data: d2, merge: true });
+          }
+        });
+        if (!ops.length) return { status: "success", date: date, marked: marked, unmarked: unmarked, notFound: notFound };
+        return store.commit(ops).then(function () { return { status: "success", date: date, marked: marked, unmarked: unmarked, notFound: notFound }; });
+      });
+    }
+
+    // ---------- ميزات مراحل جاية: ردود هادية بدل أخطاء تقنية ----------
+    var LATER = "الميزة دي هتتفعّل قريباً في النسخة الجديدة";
+    var QUIET = { getAbsenceAlerts: [], getPendingTransferRequests: [], getPasswordResets: [], getVisitNotifications: [], getSheetWarnings: [],
+                  getServants: [], getComment: null, markVisitsSeen: { status: "success" }, markAbsenceSent: { status: "success" },
+                  pushUnsubscribe: { status: "success" } };
+
+    // ---------- موزّع الطلبات ----------
+    function run(action, a) {
+      a = a || [];
+      if (Object.prototype.hasOwnProperty.call(QUIET, action)) return Promise.resolve(QUIET[action]);
+      return loadMe().then(function (u) {
+        var isAdmin = u.role === ROLE_ADMIN, isClass = u.role === ROLE_CLASS;
+        switch (action) {
+          case "me": return pub(u);
+          case "getClasses":
+            return getStructure().then(function (st) {
+              var l = classesOf(st, isAdmin ? trim(a[0]) : u.stage);
+              return isClass ? l.filter(function (c) { return clsKey(c) === clsKey(u.cls); }) : l;
+            });
+          case "getStudentsByFilter": return getStudentsByFilter(u, a[0], a[1]);
+          case "getRoster": return getRoster(u, a[0], a[1], a[2], a[3], a[4]);
+          case "getBirthdays": return getBirthdays(u, a[0], a[1], a[2], a[3], a[4]);
+          case "searchStudents": return searchStudents(u, a[0], a[1]);
+          case "addOrUpdateStudent": return saveStudent(u, a[0]);
+          case "deleteStudent": return deleteStudent(u, a[0]);
+          case "getAttendanceDates": return getAttendanceDates(u);
+          case "getTodayPresent":
+          case "getPresentOnDate": return getPresentOnDate(u, a[0], a[1]);
+          case "submitAttendance": return submitAttendance(u, a[0], a[1]);
+          default: return Promise.reject(FBError(LATER));
+        }
+      });
+    }
+    function batch(items) {
+      return Promise.all((items || []).map(function (it) {
+        return run(it[0], it[1]).then(function (d) { return { ok: true, data: d }; }, function (e) { return { ok: false, error: e.message }; });
+      }));
+    }
+
+    // مدخل واحد للواجهة (نفس توقيع rpcOnce القديم)
+    function rpc(fn, args) {
+      switch (fn) {
+        case "api": return run(args[1], args[2]);
+        case "batch": return batch(args[1]);
+        case "signIn": return signIn(args[0], args[1]);
+        case "signUp": return signUp(args[0]);
+        case "getPublicClasses": return getPublicClasses(args[0]);
+        case "requestPasswordReset": return Promise.reject(FBError("لو نسيت كلمة السر كلّم أمين الخدمة يظبطها لك"));
+        default: return Promise.reject(FBError(LATER));
+      }
+    }
+    return { rpc: rpc, signOut: signOut, _run: run, _internals: { clsKey: clsKey, ridOf: ridOf, resolveAttendanceDate: resolveAttendanceDate } };
+  }
+
+  // ============ ربط Firebase الحقيقي ============
+  function createReal(firebase, cfg) {
+    firebase.initializeApp(cfg.firebase);
+    var fa = firebase.auth(), db = firebase.firestore();
+    var readyP = new Promise(function (res) { var off = fa.onAuthStateChanged(function (u) { off(); res(u ? u.uid : null); }); });
+    var auth = {
+      ready: function () { return readyP.then(function (uid) { return fa.currentUser ? fa.currentUser.uid : uid; }); },
+      signIn: function (em, pw) { return fa.signInWithEmailAndPassword(em, pw).then(function (c) { return c.user.uid; }); },
+      create: function (em, pw) { return fa.createUserWithEmailAndPassword(em, pw).then(function (c) { return c.user.uid; }); },
+      removeCurrent: function () { return fa.currentUser ? fa.currentUser.delete() : Promise.resolve(); },
+      signOut: function () { return fa.signOut(); }
+    };
+    function sha256(s) {
+      var bytes = new TextEncoder().encode(s);
+      return crypto.subtle.digest("SHA-256", bytes).then(function (buf) {
+        return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+      });
+    }
+    return create({ store: makeFirestoreStore(firebase, db), auth: auth, service: cfg.service, sha256: sha256 });
+  }
+
+  root.FBApp = { create: create, createReal: createReal, makeFirestoreStore: makeFirestoreStore, DEL: DEL, UNION: UNION, REMOVE: REMOVE, normalizeArabic: normalizeArabic };
+  if (typeof module !== "undefined" && module.exports) module.exports = root.FBApp;
+})(typeof window !== "undefined" ? window : globalThis);

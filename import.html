@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>استيراد المخدومين</title>
+<style>
+  body{font-family:Tajawal,system-ui,sans-serif;background:#0f1115;color:#eee;margin:0;padding:16px;max-width:720px;margin-inline:auto}
+  h1{font-size:20px} .card{background:#181b22;border:1px solid #2a2f3a;border-radius:14px;padding:14px;margin:12px 0}
+  input,textarea,button{font:inherit;width:100%;box-sizing:border-box;margin:6px 0;padding:10px;border-radius:10px;border:1px solid #333a48;background:#10131a;color:#eee}
+  button{background:#c9a24b;color:#111;font-weight:700;border:0;cursor:pointer} button:disabled{opacity:.5}
+  .ok{color:#6fd18b} .err{color:#ff7b7b} small{color:#9aa3b2} table{width:100%;border-collapse:collapse;font-size:14px} td,th{padding:4px 6px;border-bottom:1px solid #2a2f3a;text-align:right}
+</style>
+</head>
+<body>
+<h1>استيراد المخدومين من الشيت</h1>
+<div class="card" id="login">
+  <b>1) سجّل دخول بحساب أمين الخدمة</b>
+  <input id="u" placeholder="اسم المستخدم" autocomplete="username">
+  <input id="p" type="password" placeholder="كلمة السر" autocomplete="current-password">
+  <button id="loginBtn">دخول</button>
+  <div id="loginMsg"></div>
+</div>
+<div class="card" id="step2" style="display:none">
+  <b>2) الصق بيانات المخدومين</b><br>
+  <small>من Google Sheets: حدّد كل الصفوف بما فيها صف العناوين → نسخ → الصق هنا. العناوين المطلوبة: الاسم، رقم التليفون، تاريخ الميلاد، العنوان، أب الاعتراف، الفصل، المرحلة.
+  وممكن ترفع ملف CSV بدل اللصق.</small>
+  <input type="file" id="file" accept=".csv,.tsv,.txt">
+  <textarea id="paste" rows="8" placeholder="الصق هنا..."></textarea>
+  <button id="previewBtn">معاينة</button>
+  <div id="preview"></div>
+</div>
+<div class="card" id="step3" style="display:none">
+  <b>3) تأكيد الاستيراد</b><br>
+  <small>الاستيراد بيتعمل مرة واحدة في الأول (على قاعدة فاضية). لو كررته هيستبدل قوائم الفصول المذكورة وفهرس المرحلة بالبيانات الجديدة.</small>
+  <button id="goBtn">استيراد دلوقتي</button>
+  <div id="goMsg"></div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script src="fb-api.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var app, db, SVC = window.FB_CONFIG.service, parsed = null;
+  function norm(s) { return FBApp.normalizeArabic(s); }
+  function clsKey(c) { return norm(c).replace(/[\s\/\\.#$\[\]]+/g, "-"); }
+  function rid(stage, cls) { return stage + "__" + clsKey(cls); }
+  function rand() { var a = "", c = "abcdefghijklmnopqrstuvwxyz0123456789"; for (var i = 0; i < 12; i++) a += c[Math.floor(Math.random() * c.length)]; return a; }
+
+  // قراءة CSV/TSV (بيدعم علامات الاقتباس والأسطر داخل الخلية)
+  function parseTable(text) {
+    text = text.replace(/^﻿/, "");
+    var delim = text.indexOf("\t") !== -1 ? "\t" : ",";
+    var rows = [], row = [], cur = "", q = false;
+    for (var i = 0; i < text.length; i++) {
+      var ch = text[i];
+      if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+      else if (ch === '"') q = true;
+      else if (ch === delim) { row.push(cur); cur = ""; }
+      else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(cur); rows.push(row); row = []; cur = ""; }
+      else cur += ch;
+    }
+    if (cur !== "" || row.length) { row.push(cur); rows.push(row); }
+    return rows.filter(function (r) { return r.some(function (x) { return x.trim(); }); });
+  }
+  function fixBirth(v) {
+    v = (v || "").trim(); if (!v) return "";
+    var m = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if (m) return m[1] + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[3]).slice(-2);
+    m = v.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/); if (m) return m[3] + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[1]).slice(-2);
+    return "";
+  }
+  function fixPhone(v) { v = (v || "").trim().replace(/\s+/g, ""); return (/^1\d{9}$/.test(v)) ? "0" + v : v; }
+
+  $("loginBtn").onclick = function () {
+    $("loginMsg").textContent = "جاري الدخول..."; $("loginMsg").className = "";
+    try { app = app || FBApp.createReal(firebase, window.FB_CONFIG); } catch (e) { app = app; }
+    app.rpc("signIn", [$("u").value, $("p").value]).then(function (r) {
+      if (r.user.role !== "أمين خدمة") { $("loginMsg").textContent = "الصفحة دي لأمين الخدمة بس"; $("loginMsg").className = "err"; return; }
+      db = firebase.firestore();
+      $("loginMsg").textContent = "تم الدخول: " + r.user.name; $("loginMsg").className = "ok";
+      $("step2").style.display = "";
+    }, function (e) { $("loginMsg").textContent = e.message; $("loginMsg").className = "err"; });
+  };
+  $("file").onchange = function () {
+    var f = this.files[0]; if (!f) return;
+    var r = new FileReader(); r.onload = function () { $("paste").value = r.result; }; r.readAsText(f, "utf-8");
+  };
+  $("previewBtn").onclick = function () {
+    var rows = parseTable($("paste").value);
+    if (rows.length < 2) { $("preview").innerHTML = "<div class='err'>مفيش بيانات كفاية</div>"; return; }
+    var h = rows[0].map(function (x) { return x.trim(); });
+    var col = {}; ["الاسم", "رقم التليفون", "تاريخ الميلاد", "العنوان", "أب الاعتراف", "الفصل", "المرحلة"].forEach(function (k) { col[k] = h.indexOf(k); });
+    var miss = ["الاسم", "الفصل", "المرحلة"].filter(function (k) { return col[k] < 0; });
+    if (miss.length) { $("preview").innerHTML = "<div class='err'>أعمدة ناقصة: " + miss.join("، ") + "</div>"; return; }
+    var groups = {}, bad = 0, total = 0, seen = {};
+    rows.slice(1).forEach(function (r) {
+      function g(k) { return col[k] >= 0 ? (r[col[k]] || "").trim() : ""; }
+      var rec = { "الاسم": g("الاسم"), "رقم التليفون": fixPhone(g("رقم التليفون")), "تاريخ الميلاد": fixBirth(g("تاريخ الميلاد")), "العنوان": g("العنوان"),
+                  "أب الاعتراف": g("أب الاعتراف"), "الفصل": g("الفصل"), "المرحلة": g("المرحلة") };
+      if (!rec["الاسم"] || !rec["الفصل"] || !rec["المرحلة"]) { bad++; return; }
+      var dk = rec["المرحلة"] + "|" + norm(rec["الاسم"]);
+      if (seen[dk]) { bad++; return; }            // نفس الاسم في نفس المرحلة: نتجاهل التكرار
+      seen[dk] = 1;
+      var k = rid(rec["المرحلة"], rec["الفصل"]);
+      (groups[k] = groups[k] || { stage: rec["المرحلة"], cls: rec["الفصل"], list: [] }).list.push(rec);
+      total++;
+    });
+    parsed = groups;
+    var html = "<div class='ok'>جاهز: " + total + " مخدوم في " + Object.keys(groups).length + " فصل</div>" + (bad ? "<div class='err'>اتتجاهل " + bad + " صف (ناقص أو مكرر)</div>" : "");
+    html += "<table><tr><th>المرحلة</th><th>الفصل</th><th>العدد</th></tr>" + Object.keys(groups).map(function (k) { var x = groups[k]; return "<tr><td>" + x.stage + "</td><td>" + x.cls + "</td><td>" + x.list.length + "</td></tr>"; }).join("") + "</table>";
+    $("preview").innerHTML = html; $("step3").style.display = total ? "" : "none";
+  };
+  $("goBtn").onclick = function () {
+    var btn = this; btn.disabled = true; $("goMsg").textContent = "جاري الاستيراد..."; $("goMsg").className = "";
+    var base = "services/" + SVC + "/", keys = Object.keys(parsed), idx = {}, structure = {}, ops = [];
+    keys.forEach(function (k) {
+      var g = parsed[k], students = {};
+      g.list.forEach(function (rec) {
+        var sid = rand(); students[sid] = rec;
+        (idx[g.stage] = idx[g.stage] || {})[sid] = { n: norm(rec["الاسم"]), nm: rec["الاسم"], rid: k, cls: g.cls };
+      });
+      (structure[g.stage] = structure[g.stage] || {})[clsKey(g.cls)] = g.cls;
+      ops.push([base + "rosters/" + k, { svc: SVC, stage: g.stage, cls: g.cls, clsKey: clsKey(g.cls), students: students }, false]);
+    });
+    Object.keys(idx).forEach(function (st) { ops.push([base + "idx/" + st, { e: idx[st] }, false]); });
+    ops.push([base + "public/structure", { stages: structure }, true]);
+    // نكتب على دفعات (كل دفعة أقل من 400 عملية)
+    var i = 0;
+    function next() {
+      if (i >= ops.length) { $("goMsg").textContent = "تم الاستيراد بنجاح ✔"; $("goMsg").className = "ok"; btn.disabled = false; return; }
+      var b = db.batch(), chunk = ops.slice(i, i + 300); i += 300;
+      chunk.forEach(function (o) { b.set(db.doc(o[0]), o[1], o[2] ? { merge: true } : {}); });
+      b.commit().then(next, function (e) { $("goMsg").textContent = "حصل خطأ في الكتابة: " + (e.code || e.message); $("goMsg").className = "err"; btn.disabled = false; });
+    }
+    next();
+  };
+})();
+</script>
+</body>
+</html>
