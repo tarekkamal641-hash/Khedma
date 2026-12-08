@@ -4587,7 +4587,7 @@ else if (!data["الفصل"]) { msg.textContent = "اختار الفصل أو ا
           if (b[0] === 0x50 && b[1] === 0x4B) return parseXlsx(buf);           // PK = zip = xlsx
           if (b[0] === 0xD0 && b[1] === 0xCF) throw new Error("OLD_XLS");      // ملف .xls القديم
           var txt = new TextDecoder("utf-8").decode(b);
-          if ((txt.match(/�/g) || []).length > 3) {                      // CSV محفوظ بترميز عربي قديم (ANSI)
+          if ((txt.match(/ /g) || []).length > 3) {                      // CSV محفوظ بترميز عربي قديم (ANSI)
             try { txt = new TextDecoder("windows-1256").decode(b); } catch (e) {}
           }
           return [{ name: file.name, rows: parseCsv(txt) }];
