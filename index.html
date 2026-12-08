@@ -20,7 +20,11 @@
   <meta name="apple-mobile-web-app-title" content="أسرة الرسل">
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <script src="config.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="fb-api.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <base target="_top">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1941,46 +1945,25 @@
     var LONG_ACTIONS = { importStudents: 1, runNewYear: 1 };
 
     // الدوال العامة اللي بتتنادي مباشرة (من غير توكن) وباقي النداءات بتعدّي على api
+    // النسخة دي شغالة على Firebase: كل النداءات بتروح لـ fb-api.js (Firestore + Auth) بدل Apps Script
+    var FBX = null;
+    function fbInit() {
+      if (FBX) return FBX;
+      FBX = FBApp.createReal(firebase, window.FB_CONFIG);
+      return FBX;
+    }
+    function friendlyFbError(e) {
+      if (e && e.message && !e.code) return e;
+      var c = (e && e.code) || "", err;
+      if (c === "permission-denied") err = new Error("مش من صلاحياتك");
+      else { err = new Error("الاتصال بطيء دلوقتي. جرّب تاني بعد لحظات"); err.transient = true; }
+      if (typeof navigator !== "undefined" && navigator.onLine === false) { err = new Error(OFFLINE_MSG); err.offline = true; }
+      return err;
+    }
     function rpcOnce(fn, args, ok, fail) {
-      if (IN_APPS_SCRIPT) {
-        var r = google.script.run.withSuccessHandler(function (res) { if (ok) ok(res); }).withFailureHandler(function (err) { if (fail) fail(err); });
-        r[fn].apply(r, args);
-        return;
-      }
-      if (!APPS_SCRIPT_URL) { if (fail) fail(new Error("رابط السيرفر مش متظبط (config.js)")); return; }
-      var ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
-      // العمليات التقيلة (استيراد كشف / سنة جديدة) ممكن تاخد أكتر من 40 ثانية على السيرفر، فبنستناها لحد 5 دقايق ونص
-      var longCall = fn === "api" && args && LONG_ACTIONS[args[1]];
-      var timer = ctl ? setTimeout(function () { ctl.abort(); }, longCall ? 330000 : 40000) : null;
-      fetch(APPS_SCRIPT_URL, {
-        method: "POST",
-        // text/plain عشان الطلب يبقى "بسيط" ومحتاجش preflight (Apps Script مش بيرد على OPTIONS)
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ fn: fn, args: args }),
-        redirect: "follow",
-        credentials: "omit",
-        signal: ctl ? ctl.signal : undefined
-      }).then(function (resp) { return resp.text(); })
-        .then(function (txt) {
-          if (timer) clearTimeout(timer);
-          var data;
-          try { data = JSON.parse(txt); } catch (e) { throw new Error("رد غير متوقع من السيرفر. اتأكد إن الـ Deployment مفتوح لـ Anyone"); }
-          if (data && data.ok) { if (ok) ok(data.data); }
-          else if (fail) fail(new Error((data && data.error) || "حصل خطأ"));
-        })
-        .catch(function (e) {
-          if (timer) clearTimeout(timer);
-          var err;
-          if (typeof navigator !== "undefined" && navigator.onLine === false) {
-            err = new Error(OFFLINE_MSG); err.offline = true;       // الجهاز فعلاً مقطوع عن النت
-          } else if (e && e.name === "AbortError") {
-            err = new Error("الاتصال بطيء دلوقتي. جرّب تاني بعد لحظات"); err.transient = true;
-          } else {
-            // النت شغال بس الطلب ما وصلش للسيرفر: غالباً رابط config.js غلط، أو الـ Deployment مش Anyone، أو مفيش New version
-            err = new Error("الاتصال بطيء دلوقتي. جرّب تاني بعد لحظات"); err.transient = true;
-          }
-          if (fail) fail(err);
-        });
+      var p;
+      try { p = fbInit().rpc(fn, args); } catch (e) { p = Promise.reject(e); }
+      p.then(function (res) { if (ok) ok(res); }, function (e) { if (fail) fail(friendlyFbError(e)); });
     }
 
 
@@ -4587,7 +4570,7 @@ else if (!data["الفصل"]) { msg.textContent = "اختار الفصل أو ا
           if (b[0] === 0x50 && b[1] === 0x4B) return parseXlsx(buf);           // PK = zip = xlsx
           if (b[0] === 0xD0 && b[1] === 0xCF) throw new Error("OLD_XLS");      // ملف .xls القديم
           var txt = new TextDecoder("utf-8").decode(b);
-          if ((txt.match(/ /g) || []).length > 3) {                      // CSV محفوظ بترميز عربي قديم (ANSI)
+          if ((txt.match(/�/g) || []).length > 3) {                      // CSV محفوظ بترميز عربي قديم (ANSI)
             try { txt = new TextDecoder("windows-1256").decode(b); } catch (e) {}
           }
           return [{ name: file.name, rows: parseCsv(txt) }];
@@ -4992,7 +4975,7 @@ else if (!data["الفصل"]) { msg.textContent = "اختار الفصل أو ا
     // ---------- إشعارات الموبايل (Web Push) ----------
     // شغالة في التطبيق المثبّت (GitHub) بس. الاشتراك بيتسجل على السيرفر باسم المستخدم الحالي،
     // وبعدها الإشعارات بتوصل حتى لو التطبيق مقفول. الخروج من التطبيق بيوقفها لحد ما تتفعّل تاني.
-    var PUSH_OK = !IN_APPS_SCRIPT && ("serviceWorker" in navigator) && ("PushManager" in window) && ("Notification" in window);
+    var PUSH_OK = false && ("serviceWorker" in navigator) && ("PushManager" in window) && ("Notification" in window);
     var pushBtn = byId("push-btn");
     function isIOS_() { return /iphone|ipad|ipod/i.test(navigator.userAgent); }
     function isStandalone_() { return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true; }
@@ -6525,6 +6508,7 @@ else if (!data["الفصل"]) { msg.textContent = "اختار الفصل أو ا
     }
 
     function logout(msg) {
+      try { if (FBX) FBX.signOut(); } catch (e) {}
       pushForgetOnLogout_();
       offqSyncing = false;   // الطابور نفسه بيفضل على الموبايل ويتبعت لما نفس الحساب يدخل تاني
       try { if (photoKey_()) localStorage.removeItem(photoKey_()); } catch (e) {}   // الصورة المحفوظة على الجهاز ده
