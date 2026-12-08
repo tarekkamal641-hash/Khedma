@@ -14,8 +14,8 @@
   // ============ أدوات نصوص ============
   function normalizeArabic(s) {
     return (s || "").toString()
-      .replace(/[​-‏‪-‮⁦-⁩﻿]/g, "")
-      .replace(/[ً-ٰٟـ]/g, "")
+      .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "")
+      .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
       .replace(/[أإآٱ]/g, "ا").replace(/ؤ/g, "و").replace(/ئ/g, "ي").replace(/ى/g, "ي").replace(/ة/g, "ه")
       .replace(/\s+/g, " ").trim().toLowerCase();
   }
