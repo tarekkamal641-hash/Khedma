@@ -1130,7 +1130,7 @@
 
     <div class="card">
       <div class="auth-form active" id="auth-signin">
-        <label>اسم المستخدم</label>
+        <label>اسم المستخدم أو الإيميل</label>
         <input type="text" id="si-username" autocomplete="username">
         <label>كلمة السر</label>
         <input type="password" id="si-password" autocomplete="current-password">
@@ -1141,15 +1141,11 @@
 
       <div class="auth-form" id="auth-forgot">
         <p class="card-title">نسيت كلمة السر</p>
-        <label>اسم المستخدم</label>
+        <label>اسم المستخدم أو الإيميل</label>
         <input type="text" id="fg-username" autocomplete="username">
-        <label>كلمة السر الجديدة (6 حروف أو أرقام على الأقل)</label>
-        <input type="password" id="fg-pass1" autocomplete="new-password">
-        <label>أكّد كلمة السر الجديدة</label>
-        <input type="password" id="fg-pass2" autocomplete="new-password">
-        <button class="primary" id="fg-send">إرسال طلب تغيير كلمة السر</button>
+        <button class="primary" id="fg-send">ابعت رابط تغيير كلمة السر</button>
         <div class="msg" id="fg-msg"></div>
-        <div class="role-hint">الكلمة الجديدة بتشتغل أول ما أمينك يوافق على طلبك من التطبيق.</div>
+        <div class="role-hint">هيوصلك رابط على الإيميل اللي سجّلت بيه. لو مش لاقيه شوف رسائل السبام.</div>
         <button type="button" class="secondary" id="fg-back" style="margin-top:12px; border-color:var(--border); color:var(--text-dim);">رجوع لتسجيل الدخول</button>
       </div>
 
@@ -1158,6 +1154,8 @@
         <input type="text" id="su-name">
         <label>اسم المستخدم (للدخول)</label>
         <input type="text" id="su-username" autocomplete="username" placeholder="حروف إنجليزي أو أرقام">
+        <label>الإيميل (لاسترجاع كلمة السر)</label>
+        <input type="email" id="su-email" autocomplete="email" placeholder="name@example.com" dir="ltr">
         <label>كلمة السر (6 حروف أو أرقام على الأقل)</label>
         <input type="password" id="su-password" autocomplete="new-password">
         <label>رقم التليفون</label>
@@ -1855,6 +1853,10 @@
       <input type="text" id="pf-address">
       <label>المؤهل الدراسي</label>
       <input type="text" id="pf-qual">
+      <label>الإيميل (لاسترجاع كلمة السر)</label>
+      <input type="text" id="pf-email" readonly dir="ltr" placeholder="مفيش إيميل مربوط">
+      <button class="secondary" id="pf-email-btn" type="button">ربط أو تغيير الإيميل</button>
+      <div class="msg" id="pf-email-msg"></div>
       <button class="primary" id="pf-save" type="button">حفظ بياناتي</button>
       <div class="msg" id="pf-msg"></div>
       <div class="role-hint">الاسم والدور والمرحلة والفصل بيغيّرهم أمين المرحلة أو أمين الخدمة.</div>
@@ -1915,7 +1917,7 @@
       "getAbsenceAlerts", "getTopPerformer",
       "confirmTransferRequest", "confirmMoveStudent", "getPendingTransferRequests", "respondTransferRequest", "deleteStudent", "getServants",
       "getComment", "saveComment", "getVisitNotifications", "markVisitsSeen",
-      "getServantsAttendance", "getServantsAttendanceDay", "saveServantsAttendanceDay", "getServantStats", "getServantStageStats", "addServant", "getServantBirthdays", "getAttendanceDay", "markAbsenceSent", "getPresentOnDate", "getAttendanceDates", "getSheetWarnings", "getPasswordResets", "respondPasswordReset", "getNewYearPreview", "runNewYear", "updateUserRole", "getReportMonths", "getMonthlyReport", "getPushKey", "pushSubscribe", "pushUnsubscribe", "pushTest", "getImportPreview", "importStudents", "setUserDisabled", "getMyProfile", "updateMyProfile", "changePassword", "getRosterExport", "getMyPhoto", "setMyPhoto", "getServantPhotos"];
+      "getServantsAttendance", "getServantsAttendanceDay", "saveServantsAttendanceDay", "getServantStats", "getServantStageStats", "addServant", "getServantBirthdays", "getAttendanceDay", "markAbsenceSent", "getPresentOnDate", "getAttendanceDates", "getSheetWarnings", "getPasswordResets", "respondPasswordReset", "getNewYearPreview", "runNewYear", "updateUserRole", "getReportMonths", "getMonthlyReport", "getPushKey", "pushSubscribe", "pushUnsubscribe", "pushTest", "getImportPreview", "importStudents", "setUserDisabled", "getMyProfile", "updateMyProfile", "changePassword", "getRosterExport", "getMyPhoto", "setMyPhoto", "setMyEmail", "getServantPhotos"];
 
     // ============ طبقة الاتصال بالسيرفر ============
     // جوه Apps Script: google.script.run زي الأول. وكمان PWA على استضافة تانية: fetch (POST) لرابط الـ Web App (APPS_SCRIPT_URL في config.js)
@@ -5316,6 +5318,7 @@ else if (!data["الفصل"]) { msg.textContent = "اختار الفصل أو ا
         byId("pf-birth").value = p.birth || "";
         byId("pf-address").value = p.address || "";
         byId("pf-qual").value = p.qualification || "";
+        byId("pf-email").value = p.email || "";
         renderMyCounts_(p.counts);
       }).withFailureHandler(function (err) {
         byId("pf-att").innerHTML = "";
@@ -5353,6 +5356,21 @@ else if (!data["الفصل"]) { msg.textContent = "اختار الفصل أو ا
         box.appendChild(tb);
       }
     }
+    byId("pf-email-btn").addEventListener("click", function () {
+      var msg = byId("pf-email-msg"), btn = this;
+      var em = (window.prompt("اكتب الإيميل الجديد:") || "").trim();
+      if (!em) return;
+      var pw = window.prompt("اكتب كلمة السر الحالية للتأكيد:") || "";
+      if (!pw) return;
+      btn.disabled = true; msg.textContent = "جاري الإرسال..."; msg.className = "msg";
+      gs.withSuccessHandler(function () {
+        btn.disabled = false;
+        msg.textContent = "بعتنالك رسالة تأكيد على " + em + ". افتح الرابط اللي فيها عشان يتفعّل، وبعدها سجّل دخول بالإيميل ده.";
+        msg.className = "msg ok";
+      }).withFailureHandler(function (err) {
+        btn.disabled = false; msg.textContent = cleanErr(err); msg.className = "msg err";
+      }).setMyEmail(em, pw);
+    });
     byId("pf-save").addEventListener("click", function () {
       var btn = this, msg = byId("pf-msg");
       var data = { phone: byId("pf-phone").value.trim(), birth: byId("pf-birth").value, address: byId("pf-address").value.trim(), qualification: byId("pf-qual").value.trim() };
@@ -6545,7 +6563,6 @@ else if (!data["الفصل"]) { msg.textContent = "اختار الفصل أو ا
       document.querySelectorAll(".auth-form").forEach(function (x) { x.classList.remove("active"); });
       byId("auth-forgot").classList.add("active");
       byId("fg-username").value = byId("si-username").value.trim();
-      byId("fg-pass1").value = ""; byId("fg-pass2").value = "";
       byId("fg-msg").textContent = ""; byId("fg-msg").className = "msg";
     }
     byId("si-forgot").addEventListener("click", openForgot);
@@ -6554,19 +6571,15 @@ else if (!data["الفصل"]) { msg.textContent = "اختار الفصل أو ا
     byId("fg-send").addEventListener("click", function () {
       var btn = this, msg = byId("fg-msg");
       var u = byId("fg-username").value.trim();
-      var p1 = byId("fg-pass1").value, p2 = byId("fg-pass2").value;
-      if (!u) { msg.textContent = "اكتب اسم المستخدم"; msg.className = "msg err"; return; }
-      if (p1.length < 6) { msg.textContent = "كلمة السر لازم 6 حروف أو أرقام على الأقل"; msg.className = "msg err"; return; }
-      if (p1 !== p2) { msg.textContent = "كلمتين السر مش متطابقين"; msg.className = "msg err"; return; }
+      if (!u) { msg.textContent = "اكتب اسم المستخدم أو الإيميل"; msg.className = "msg err"; return; }
       msg.textContent = "جاري الإرسال..."; msg.className = "msg"; btn.disabled = true;
       pub.withSuccessHandler(function () {
         btn.disabled = false;
-        byId("fg-pass1").value = ""; byId("fg-pass2").value = "";
-        msg.textContent = "اتبعت طلبك. كلّم أمينك يوافق عليه من التطبيق، وبعدها سجّل دخول بالكلمة الجديدة.";
+        msg.textContent = "اتبعت رابط تغيير كلمة السر على إيميلك. افتحه وغيّر الكلمة وبعدها سجّل دخول.";
         msg.className = "msg ok";
       }).withFailureHandler(function (err) {
         btn.disabled = false; msg.textContent = cleanErr(err); msg.className = "msg err";
-      }).requestPasswordReset(u, p1);
+      }).requestPasswordReset(u);
     });
 
     // تسجيل الدخول
@@ -6652,6 +6665,7 @@ else if (!data["الفصل"]) { msg.textContent = "اختار الفصل أو ا
         birth: byId("su-birth").value,
         address: byId("su-address").value.trim(),
         qualification: byId("su-qual").value.trim(),
+        email: byId("su-email").value.trim(),
         role: byId("su-role").value,
         stage: byId("su-stage").value,
         cls: getSignupClassValue(),
