@@ -513,6 +513,100 @@
       });
     }
 
+    // ---------- استيراد كشف Excel (الواجهة بتقرا الملف، وهنا المراجعة والحفظ) ----------
+    function analyzeImport(u, stage, rows) {
+      stage = u.role === ROLE_ADMIN ? trim(stage) : u.stage;
+      if (!stage) return Promise.reject(FBError("اختار المرحلة"));
+      cdrop();
+      return getStructure().then(function (st) {
+        var others = Object.keys(st).filter(function (x) { return x !== stage; });
+        return Promise.all([getIdx(stage)].concat(others.map(function (x) { return getIdx(x); }))).then(function (all) {
+          return { own: all[0], other: all.slice(1) };
+        });
+      }).then(function (ix) {
+        var byN = {}, list = [];
+        Object.keys(ix.own).forEach(function (sid) { byN[ix.own[sid].n] = { sid: sid, e: ix.own[sid] }; list.push(ix.own[sid]); });
+        var otherN = {};
+        ix.other.forEach(function (idx) { Object.keys(idx).forEach(function (sid) { otherN[idx[sid].n] = idx[sid]; }); });
+        var seen = {}, out = [];
+        (rows || []).forEach(function (r) {
+          var name = trim(r.name), n = normalizeArabic(name);
+          var cls = u.role === ROLE_CLASS ? u.cls : trim(r.cls);
+          var rec = { "الاسم": name, "رقم التليفون": trim(r.phone), "تاريخ الميلاد": trim(r.birth), "العنوان": trim(r.address),
+                      "أب الاعتراف": trim(r.confessor), "الفصل": cls, "المرحلة": stage };
+          var it = { status: "new", note: "", rec: rec };
+          if (!name) { it.status = "error"; it.note = "الاسم ناقص"; }
+          else if (!cls) { it.status = "error"; it.note = "الفصل ناقص (اختار فصل للكل أو اكتبه في الكشف)"; }
+          else if (seen[n]) { it.status = "dup_file"; it.note = "الاسم متكرر في الكشف"; }
+          else {
+            seen[n] = true;
+            if (byN[n]) { it.status = "exists"; it.sid = byN[n].sid; it.rid = byN[n].e.rid; it.note = "مسجل في فصل " + byN[n].e.cls; }
+            else if (otherN[n]) { it.status = "other_stage"; it.note = "نفس الاسم في مرحلة " + otherN[n].rid.split("__")[0] + " فصل " + otherN[n].cls; }
+            else {
+              var tk = n.split(" "), sim = null;
+              list.forEach(function (e) {
+                if (sim) return;
+                var et = e.n.split(" "), a = tk.length <= et.length ? tk : et, b = tk.length <= et.length ? et : tk;
+                if (a.length >= 2 && a.every(function (t) { return b.indexOf(t) !== -1; })) sim = e;
+              });
+              if (sim) { it.status = "similar"; it.note = "شبه: " + sim.nm + " (فصل " + sim.cls + ")"; }
+            }
+          }
+          out.push(it);
+        });
+        return out;
+      });
+    }
+    function getImportPreview(u, stage, rows) {
+      return analyzeImport(u, stage, rows).then(function (l) {
+        return { items: l.map(function (x) { return { status: x.status, note: x.note }; }) };
+      });
+    }
+    function importStudents(u, stage, rows, upd) {
+      return analyzeImport(u, stage, rows).then(function (l) {
+        stage = u.role === ROLE_ADMIN ? trim(stage) : u.stage;
+        var res = { added: 0, updated: 0, unchanged: 0, skipped: [] }, byRid = {}, idxE = {}, structOps = [], cur = {};
+        var chain = Promise.resolve();
+        l.forEach(function (x) {   // الروستر الحالي للفصول اللي هنحدّث فيها (للدمج بدون مسح الحقول الفاضية)
+          if (x.status === "exists" && upd && !cur[x.rid]) cur[x.rid] = store.get(P("rosters/" + x.rid));
+        });
+        return Promise.all(Object.keys(cur).map(function (k) { return cur[k].then(function (d) { cur[k] = d; }); })).then(function () {
+          l.forEach(function (x) {
+            var rec = x.rec;
+            if (x.status === "error" || x.status === "dup_file") { res.skipped.push({ name: rec["الاسم"], reason: x.note }); return; }
+            var rid, sid;
+            if (x.status === "exists") {
+              if (!upd) { res.unchanged++; return; }
+              rid = x.rid; sid = x.sid;
+              var old = (cur[rid] && cur[rid].students && cur[rid].students[sid]) || {}, merged = {}, changed = false;
+              FIELDS.forEach(function (f) {
+                if (f === "الفصل" || f === "المرحلة" || f === "الاسم") { merged[f] = old[f] || rec[f]; return; }
+                merged[f] = rec[f] ? rec[f] : (old[f] || "");
+                if (merged[f] !== (old[f] || "")) changed = true;
+              });
+              if (!changed) { res.unchanged++; return; }
+              rec = merged; res.updated++;
+            } else {
+              rid = ridOf(stage, rec["الفصل"]); sid = randId(); res.added++;
+              structOps.push(structureOps(stage, rec["الفصل"]));
+              (idxE[sid] = idxEntry(rec, rid));
+            }
+            var g = byRid[rid] || (byRid[rid] = { cls: rec["الفصل"], students: {} });
+            g.students[sid] = rec;
+          });
+          var ops = [];
+          Object.keys(byRid).forEach(function (rid) {
+            var g = byRid[rid];
+            ops.push({ op: "set", path: P("rosters/" + rid), data: { svc: SVC, stage: stage, cls: g.cls, clsKey: clsKey(g.cls), students: g.students }, merge: true });
+          });
+          if (Object.keys(idxE).length) ops.push({ op: "set", path: P("idx/" + stage), data: { e: idxE }, merge: true });
+          var seenS = {}; structOps.forEach(function (o) { var k = JSON.stringify(o.data); if (!seenS[k]) { seenS[k] = 1; ops.push(o); } });
+          if (!ops.length) return res;
+          return commit(ops).then(function () { return res; });
+        });
+      });
+    }
+
     // ---------- ميزات مراحل جاية: ردود هادية بدل أخطاء تقنية ----------
     var LATER = "الميزة دي هتتفعّل قريباً في النسخة الجديدة";
     var QUIET = { getAbsenceAlerts: [], getPendingTransferRequests: [], getPasswordResets: [], getVisitNotifications: [], getSheetWarnings: [],
@@ -538,6 +632,8 @@
           case "searchStudents": return searchStudents(u, a[0], a[1]);
           case "addOrUpdateStudent": return saveStudent(u, a[0]);
           case "deleteStudent": return deleteStudent(u, a[0]);
+          case "getImportPreview": return getImportPreview(u, a[0], a[1]);
+          case "importStudents": return importStudents(u, a[0], a[1], a[2]);
           case "getAttendanceDates": return getAttendanceDates(u);
           case "getTodayPresent":
           case "getPresentOnDate": return getPresentOnDate(u, a[0], a[1]);
