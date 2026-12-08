@@ -607,11 +607,72 @@
       });
     }
 
+    // ---------- ملفي ----------
+    function getMyProfile(u) {
+      var sc = u.role === ROLE_ADMIN ? Promise.all([getStructure()]).then(function (a) {
+        return Promise.all(Object.keys(a[0]).map(function (st) { return getIdx(st); })).then(function (idxs) { return { st: a[0], idxs: idxs }; });
+      }) : Promise.all([getStructure(), getIdx(u.stage)]).then(function (a) { return { st: a[0], idxs: [a[1]] }; });
+      return sc.then(function (d) {
+        var total = 0, perCls = {}, perStage = [];
+        d.idxs.forEach(function (idx) {
+          var n = 0;
+          Object.keys(idx).forEach(function (sid) {
+            var e = idx[sid];
+            if (u.role === ROLE_CLASS && clsKey(e.cls) !== clsKey(u.cls)) return;
+            n++; perCls[e.rid] = (perCls[e.rid] || 0) + 1;
+          });
+          total += n; perStage.push(n);
+        });
+        var cards, table, scope;
+        if (u.role === ROLE_CLASS) {
+          scope = u.stage + " · " + u.cls;
+          cards = [{ label: "عدد المخدومين", value: total }];
+        } else if (u.role === ROLE_STAGE) {
+          var cl = classesOf(d.st, u.stage);
+          scope = u.stage;
+          cards = [{ label: "عدد المخدومين", value: total }, { label: "عدد الفصول", value: cl.length }];
+          table = { head: ["الفصل", "المخدومين"], rows: Object.keys(d.st[u.stage] || {}).map(function (k) { return [d.st[u.stage][k], perCls[u.stage + "__" + k] || 0]; }) };
+        } else {
+          var stages = Object.keys(d.st);
+          scope = "كل الخدمة";
+          cards = [{ label: "عدد المخدومين", value: total }, { label: "عدد المراحل", value: stages.length }, { label: "عدد الفصول", value: classesOf(d.st, "").length }];
+          table = { head: ["المرحلة", "المخدومين"], rows: stages.map(function (st, i) { return [st, perStage[i] || 0]; }) };
+        }
+        var out = { username: u.username, name: u.name, role: u.role, stage: u.stage || "", cls: u.cls || "", phone: u.phone || "", birth: u.birth || "",
+                    address: u.address || "", qualification: u.qualification || "", registered: u.createdAt || "", counts: { scope: scope, cards: cards } };
+        if (table) out.counts.table = table;
+        return out;
+      });
+    }
+    function updateMyProfile(u, data) {
+      data = data || {};
+      var patch = { phone: trim(data.phone), birth: trim(data.birth), address: trim(data.address), qualification: trim(data.qualification) };
+      if (!patch.phone) return Promise.reject(FBError("اكتب رقم التليفون"));
+      return store.commit([{ op: "update", path: "users/" + u.uid, data: patch }]).then(function () {
+        for (var k in patch) me[k] = patch[k]; return { status: "success" };
+      });
+    }
+    function changePassword(u, oldPw, newPw) {
+      if (!oldPw) return Promise.reject(FBError("اكتب كلمة السر الحالية"));
+      if ((newPw || "").length < 6) return Promise.reject(FBError("كلمة السر الجديدة لازم 6 حروف أو أرقام على الأقل"));
+      return emailOf(u.username).then(function (em) { return auth.changePassword(em, oldPw, newPw); }).then(function () { return { status: "success" }; }, function (e) {
+        if (e && (e.code === "auth/invalid-credential" || e.code === "auth/wrong-password" || e.code === "auth/invalid-login-credentials")) return Promise.reject(FBError("كلمة السر الحالية غلط"));
+        return Promise.reject(e && e.code ? friendlyAuth(e) : e);
+      });
+    }
+    function getMyPhoto(u) { return Promise.resolve({ photo: u.photo || "" }); }
+    function setMyPhoto(u, data, thumb) {
+      var patch = { photo: data || DEL, thumb: thumb || DEL };
+      return store.commit([{ op: "update", path: "users/" + u.uid, data: patch }]).then(function () {
+        u.photo = data || ""; u.thumb = thumb || ""; return { status: "success" };
+      });
+    }
+
     // ---------- ميزات مراحل جاية: ردود هادية بدل أخطاء تقنية ----------
     var LATER = "الميزة دي هتتفعّل قريباً في النسخة الجديدة";
     var QUIET = { getAbsenceAlerts: [], getPendingTransferRequests: [], getPasswordResets: [], getVisitNotifications: [], getSheetWarnings: [],
                   getServants: [], getComment: null, markVisitsSeen: { status: "success" }, markAbsenceSent: { status: "success" },
-                  pushUnsubscribe: { status: "success" } };
+                  pushUnsubscribe: { status: "success" }, getServantPhotos: { same: true } };
 
     // ---------- موزّع الطلبات ----------
     function run(action, a) {
@@ -632,6 +693,11 @@
           case "searchStudents": return searchStudents(u, a[0], a[1]);
           case "addOrUpdateStudent": return saveStudent(u, a[0]);
           case "deleteStudent": return deleteStudent(u, a[0]);
+          case "getMyProfile": return getMyProfile(u);
+          case "updateMyProfile": return updateMyProfile(u, a[0]);
+          case "changePassword": return changePassword(u, a[0], a[1]);
+          case "getMyPhoto": return getMyPhoto(u);
+          case "setMyPhoto": return setMyPhoto(u, a[0], a[1]);
           case "getImportPreview": return getImportPreview(u, a[0], a[1]);
           case "importStudents": return importStudents(u, a[0], a[1], a[2]);
           case "getAttendanceDates": return getAttendanceDates(u);
@@ -673,7 +739,10 @@
       signIn: function (em, pw) { return fa.signInWithEmailAndPassword(em, pw).then(function (c) { return c.user.uid; }); },
       create: function (em, pw) { return fa.createUserWithEmailAndPassword(em, pw).then(function (c) { return c.user.uid; }); },
       removeCurrent: function () { return fa.currentUser ? fa.currentUser.delete() : Promise.resolve(); },
-      signOut: function () { return fa.signOut(); }
+      signOut: function () { return fa.signOut(); },
+      changePassword: function (em, oldPw, newPw) {
+        return fa.signInWithEmailAndPassword(em, oldPw).then(function (c) { return c.user.updatePassword(newPw); });
+      }
     };
     function sha256(s) {
       var bytes = new TextEncoder().encode(s);
