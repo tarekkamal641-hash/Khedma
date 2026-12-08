@@ -131,6 +131,28 @@
       return sha(normUser(username)).then(function (h) { return "u" + h.substring(0, 40) + "@asret-app.example"; });
     }
     function normUser(u) { return trim(u).toLowerCase(); }
+    var FAKE_DOMAIN = "@asret-app.example";
+    function isRealEmail(e) { return !!e && e.indexOf("@") > 0 && e.indexOf(FAKE_DOMAIN) === -1; }
+    function validEmail(e) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e); }
+    function usernameKey(username) { return sha(normUser(username)); }
+    // الإيميل المربوط باسم المستخدم (لو مفيش: الحسابات القديمة بتدخل بإيميلها الوهمي)
+    function loginEmailOf(input) {
+      var v = trim(input);
+      if (v.indexOf("@") > 0) return Promise.resolve(v);
+      return usernameKey(v).then(function (k) {
+        return store.get("usernames/" + k).then(function (d) { return d && d.email ? d.email : emailOf(v); }, function () { return emailOf(v); });
+      });
+    }
+    function syncUsernameMapping(u) {
+      var em = auth.currentEmail && auth.currentEmail();
+      if (!em || !u || !u.username) return Promise.resolve();
+      return usernameKey(u.username).then(function (k) {
+        return store.get("usernames/" + k).then(function (d) {
+          if (d && d.email === em) return;
+          return store.commit([{ op: "set", path: "usernames/" + k, data: { email: em, uid: u.uid } }]);
+        });
+      }).catch(function () {});
+    }
     function pub(u) { return { username: u.username, name: u.name, role: u.role, stage: u.stage || "", cls: u.cls || "", svc: u.svc || SVC }; }
 
     function loadMe(force) {
@@ -156,9 +178,16 @@
 
     function signIn(username, password) {
       if (!trim(username) || !password) return Promise.reject(FBError("اكتب اسم المستخدم وكلمة السر"));
-      return emailOf(username).then(function (em) { return auth.signIn(em, password); }).then(function () {
+      // كيبورد الموبايل ساعات بيضيف مسافة آخر كلمة السر: نجرّب الكلمة زي ما هي، ولو فشلت نجرّبها من غير المسافات
+      return loginEmailOf(username).then(function (em) {
+        return auth.signIn(em, password).catch(function (e) {
+          var t = password.trim();
+          if (t && t !== password && e && /invalid-credential|wrong-password|invalid-login/.test(e.code || "")) return auth.signIn(em, t);
+          throw e;
+        });
+      }).then(function () {
         me = null; return loadMe(true);
-      }).then(function (u) { return { token: "fb", user: pub(u) }; }, function (e) {
+      }).then(function (u) { return syncUsernameMapping(u).then(function () { return { token: "fb", user: pub(u) }; }); }, function (e) {
         if (e && e.message === "AUTH_REQUIRED") return Promise.reject(FBError("الحساب ده مش متفعّل. كلّم أمين الخدمة"));
         return Promise.reject(e && e.code ? friendlyAuth(e) : e);
       });
@@ -166,9 +195,9 @@
 
     function signUp(p) {
       p = p || {};
-      var name = trim(p.name), username = trim(p.username), password = (p.password || "").toString(), role = trim(p.role);
+      var name = trim(p.name), username = trim(p.username), password = (p.password || "").toString().trim(), role = trim(p.role);
       var stage = trim(p.stage), cls = trim(p.cls), code = trim(p.code), phone = trim(p.phone), birth = trim(p.birth);
-      var address = trim(p.address), qual = trim(p.qualification);
+      var address = trim(p.address), qual = trim(p.qualification), email = trim(p.email).toLowerCase();
       if (!name) return Promise.reject(FBError("اكتب الاسم"));
       if (username.length < 3) return Promise.reject(FBError("اسم المستخدم لازم 3 حروف على الأقل"));
       if (password.length < 6) return Promise.reject(FBError("كلمة السر لازم 6 حروف أو أرقام على الأقل"));
@@ -177,17 +206,25 @@
       if (!/^\d{4}-\d{2}-\d{2}$/.test(birth)) return Promise.reject(FBError("اختار تاريخ الميلاد"));
       if (!address) return Promise.reject(FBError("اكتب العنوان"));
       if (!qual) return Promise.reject(FBError("اكتب المؤهل الدراسي"));
+      if (!validEmail(email)) return Promise.reject(FBError("اكتب إيميل صحيح (هيتبعتله رابط لو نسيت كلمة السر)"));
       if (!code) return Promise.reject(FBError("اكتب كود التسجيل"));
       if (role !== ROLE_ADMIN && !stage) return Promise.reject(FBError("اختار المرحلة"));
       if (role === ROLE_CLASS && !cls) return Promise.reject(FBError("اكتب اسم الفصل"));
       if (role === ROLE_ADMIN) { stage = ""; cls = ""; }
       if (role === ROLE_STAGE) cls = "";
       var uid;
-      return emailOf(username).then(function (em) { return auth.create(em, password); }).then(function (id) {
+      var ukey;
+      return usernameKey(username).then(function (k) {
+        ukey = k;
+        return store.get("usernames/" + k).catch(function () { return null; });
+      }).then(function (taken) {
+        if (taken) throw FBError("اسم المستخدم ده موجود بالفعل");
+        return auth.create(email, password);
+      }).then(function (id) {
         uid = id;
         var doc = { username: username, name: name, role: role, svc: SVC, stage: stage, cls: cls, clsKey: clsKey(cls),
                     phone: phone, birth: birth, address: address, qualification: qual, signupCode: code, createdAt: nowFn().toISOString() };
-        return store.commit([{ op: "set", path: "users/" + uid, data: doc }]);
+        return store.commit([{ op: "set", path: "users/" + uid, data: doc }, { op: "set", path: "usernames/" + ukey, data: { email: email, uid: uid } }]);
       }).then(function () {
         // الكود بيتمسح من المستند بعد ما اتتحقق منه (لو فشل المسح مش مشكلة)
         return store.commit([{ op: "update", path: "users/" + uid, data: { signupCode: DEL } }]).catch(function () {});
@@ -196,6 +233,25 @@
       }).then(function (u) { return { token: "fb", user: pub(u) }; }, function (e) {
         if (uid) { return auth.removeCurrent().catch(function () {}).then(function () {
           return Promise.reject(FBError("كود التسجيل غلط أو بيانات الحساب مش مظبوطة")); }); }
+        return Promise.reject(e && e.code ? friendlyAuth(e) : e);
+      });
+    }
+
+    function requestReset(input) {
+      var v = trim(input);
+      if (!v) return Promise.reject(FBError("اكتب اسم المستخدم أو الإيميل"));
+      return loginEmailOf(v).then(function (em) {
+        if (!isRealEmail(em)) throw FBError("الحساب ده مش مربوط بإيميل. ادخل بكلمة السر القديمة وضيف إيميلك من ملفي، أو كلّم أمين الخدمة");
+        return auth.sendReset(em);
+      }).then(function () { return { status: "sent" }; }, function (e) { return Promise.reject(e && e.code ? friendlyAuth(e) : e); });
+    }
+    function setMyEmail(u, newEmail, pw) {
+      newEmail = trim(newEmail).toLowerCase();
+      if (!validEmail(newEmail)) return Promise.reject(FBError("اكتب إيميل صحيح"));
+      if (!pw) return Promise.reject(FBError("اكتب كلمة السر الحالية"));
+      return auth.changeEmail(auth.currentEmail(), pw, newEmail).then(function () { return { status: "sent" }; }, function (e) {
+        if (e && /invalid-credential|wrong-password/.test(e.code || "")) return Promise.reject(FBError("كلمة السر الحالية غلط"));
+        if (e && e.code === "auth/email-already-in-use") return Promise.reject(FBError("الإيميل ده مستخدم بحساب تاني"));
         return Promise.reject(e && e.code ? friendlyAuth(e) : e);
       });
     }
@@ -639,7 +695,7 @@
           table = { head: ["المرحلة", "المخدومين"], rows: stages.map(function (st, i) { return [st, perStage[i] || 0]; }) };
         }
         var out = { username: u.username, name: u.name, role: u.role, stage: u.stage || "", cls: u.cls || "", phone: u.phone || "", birth: u.birth || "",
-                    address: u.address || "", qualification: u.qualification || "", registered: u.createdAt || "", counts: { scope: scope, cards: cards } };
+                    address: u.address || "", qualification: u.qualification || "", registered: u.createdAt || "", email: (function () { var e = auth.currentEmail ? auth.currentEmail() : ""; return isRealEmail(e) ? e : ""; })(), counts: { scope: scope, cards: cards } };
         if (table) out.counts.table = table;
         return out;
       });
@@ -654,8 +710,9 @@
     }
     function changePassword(u, oldPw, newPw) {
       if (!oldPw) return Promise.reject(FBError("اكتب كلمة السر الحالية"));
-      if ((newPw || "").length < 6) return Promise.reject(FBError("كلمة السر الجديدة لازم 6 حروف أو أرقام على الأقل"));
-      return emailOf(u.username).then(function (em) { return auth.changePassword(em, oldPw, newPw); }).then(function () { return { status: "success" }; }, function (e) {
+      newPw = (newPw || "").toString().trim();
+      if (newPw.length < 6) return Promise.reject(FBError("كلمة السر الجديدة لازم 6 حروف أو أرقام على الأقل"));
+      return Promise.resolve(auth.currentEmail()).then(function (em) { return auth.changePassword(em, oldPw, newPw); }).then(function () { return { status: "success" }; }, function (e) {
         if (e && (e.code === "auth/invalid-credential" || e.code === "auth/wrong-password" || e.code === "auth/invalid-login-credentials")) return Promise.reject(FBError("كلمة السر الحالية غلط"));
         return Promise.reject(e && e.code ? friendlyAuth(e) : e);
       });
@@ -696,6 +753,7 @@
           case "getMyProfile": return getMyProfile(u);
           case "updateMyProfile": return updateMyProfile(u, a[0]);
           case "changePassword": return changePassword(u, a[0], a[1]);
+          case "setMyEmail": return setMyEmail(u, a[0], a[1]);
           case "getMyPhoto": return getMyPhoto(u);
           case "setMyPhoto": return setMyPhoto(u, a[0], a[1]);
           case "getImportPreview": return getImportPreview(u, a[0], a[1]);
@@ -722,7 +780,7 @@
         case "signIn": return signIn(args[0], args[1]);
         case "signUp": return signUp(args[0]);
         case "getPublicClasses": return getPublicClasses(args[0]);
-        case "requestPasswordReset": return Promise.reject(FBError("لو نسيت كلمة السر كلّم أمين الخدمة يظبطها لك"));
+        case "requestPasswordReset": return requestReset(args[0]);
         default: return Promise.reject(FBError(LATER));
       }
     }
@@ -740,6 +798,11 @@
       create: function (em, pw) { return fa.createUserWithEmailAndPassword(em, pw).then(function (c) { return c.user.uid; }); },
       removeCurrent: function () { return fa.currentUser ? fa.currentUser.delete() : Promise.resolve(); },
       signOut: function () { return fa.signOut(); },
+      currentEmail: function () { return fa.currentUser ? (fa.currentUser.email || "") : ""; },
+      sendReset: function (em) { return fa.sendPasswordResetEmail(em); },
+      changeEmail: function (em, pw, newEmail) {
+        return fa.signInWithEmailAndPassword(em, pw).then(function (c) { return c.user.verifyBeforeUpdateEmail(newEmail); });
+      },
       changePassword: function (em, oldPw, newPw) {
         return fa.signInWithEmailAndPassword(em, oldPw).then(function (c) { return c.user.updatePassword(newPw); });
       }
