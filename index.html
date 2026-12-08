@@ -500,3 +500,1574 @@
       cursor: pointer;
     }
     .roster-icon.danger:disabled { opacity: .5; cursor: not-allowed; }
+.roster-count { font-size: 12px; color: var(--text-dim); margin: 12px 0 6px; }
+
+    /* ---------- شاشة الحذف والتأكيد ---------- */
+    .confirm-screen {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: linear-gradient(180deg, var(--bg-deep) 0%, var(--bg-mid) 100%);
+      padding: calc(18px + env(safe-area-inset-top, 0px)) 16px calc(24px + env(safe-area-inset-bottom, 0px));
+      overflow-y: auto;
+    }
+    .confirm-screen.open { display: block; animation: fadeIn .18s ease; }
+    .confirm-box {
+      max-width: 440px;
+      margin: 24px auto 0;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px 18px;
+      box-shadow: 0 8px 28px rgba(0,0,0,0.4);
+    }
+    .confirm-title { font-size: 16px; font-weight: 700; color: var(--err); margin: 0 0 10px; }
+    .confirm-body { font-size: 13.5px; color: var(--text); line-height: 1.7; margin-bottom: 14px; }
+    .confirm-meta {
+      background: var(--bg-deep);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: var(--text-dim);
+      margin-bottom: 16px;
+    }
+    .confirm-meta div { margin: 3px 0; }
+    .confirm-actions { display: flex; gap: 10px; }
+    .confirm-actions button { flex: 1; margin-top: 0; }
+    button.danger-btn {
+      padding: 12px;
+      border: none;
+      border-radius: 10px;
+      background: #c95846;
+      color: #fffaf1;
+      font-family: inherit;
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    button.danger-btn:disabled { background: #5a3a34; color: var(--text-dim); cursor: not-allowed; }
+    button.cancel-btn {
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text);
+      font-family: inherit;
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    /* ---------- أعياد الميلاد ---------- */
+    .bday-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 4px;
+      border-bottom: 1px solid var(--border);
+    }
+    .bday-card:last-child { border-bottom: none; }
+    .bday-info { flex: 1; min-width: 0; }
+    .bday-name { font-size: 14.5px; font-weight: 700; }
+    .bday-meta { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+    .bday-badge {
+      font-size: 11.5px;
+      padding: 4px 10px;
+      border-radius: 12px;
+      background: rgba(200,148,79,0.16);
+      border: 1px solid var(--gold);
+      color: var(--gold-light);
+      flex-shrink: 0;
+      font-weight: 700;
+    }
+    .bday-badge.today { background: var(--gold); color: #241a0f; }
+    .bday-wa {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(37,211,102,0.14);
+      border: 1px solid rgba(37,211,102,0.5);
+      color: #25d366;
+      text-decoration: none;
+      flex-shrink: 0;
+    }
+    .bday-wa.disabled { opacity: .3; pointer-events: none; }
+
+    /* ---------- الإحصائيات ---------- */
+    .stat-summary {
+      background: var(--card-alt);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      text-align: center;
+      margin-bottom: 14px;
+    }
+    .stat-summary .big { font-size: 28px; font-weight: 700; color: var(--gold-light); }
+    .stat-summary .sub { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+
+    .stat-bar-row { margin-bottom: 12px; }
+    .stat-bar-head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+    .stat-bar-track { height: 8px; background: var(--bg-deep); border-radius: 6px; overflow: hidden; }
+    .stat-bar-fill { height: 100%; background: linear-gradient(90deg, var(--gold), var(--gold-light)); border-radius: 6px; }
+
+    /* ---------- سجل مخدوم ---------- */
+    .hist-item { padding: 10px 4px; border-bottom: 1px solid var(--border); font-size: 13px; }
+    .hist-item:last-child { border-bottom: none; }
+    .hist-top { display: flex; justify-content: space-between; gap: 8px; }
+    .hist-date { font-weight: 700; color: var(--gold-light); }
+    .hist-status.present { color: var(--ok); font-weight: 700; }
+    .hist-status.absent { color: var(--err); font-weight: 700; }
+    .hist-note { color: var(--text-dim); font-size: 12px; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <div id="boot-msg">
+    <div class="boot-head">
+      <div class="skel skel-circle" style="width:48px;height:48px;"></div>
+      <div style="flex:1;">
+        <div class="skel skel-line w55"></div>
+        <div class="skel skel-line sm w30"></div>
+      </div>
+    </div>
+    <div class="boot-card">
+      <div class="skel skel-line w70"></div>
+      <div class="skel skel-line sm w45"></div>
+      <div class="skel skel-line w55"></div>
+      <div class="skel skel-line sm w30"></div>
+    </div>
+  </div>
+
+  <!-- شاشة الدخول -->
+  <div id="auth-screen">
+    <div class="auth-brand">
+      <img class="logo" src="logo.png" alt="شعار خدمة الشباب">
+      <h1>خدمة الشباب - أسرة الرسل</h1>
+      <p>سجّل دخولك للوصول إلى بيانات الخدمة</p>
+    </div>
+
+    <div class="card">
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab active" data-auth-tab="login">تسجيل الدخول</button>
+        <button type="button" class="auth-tab" data-auth-tab="signup">حساب جديد</button>
+      </div>
+
+      <form id="login-form" class="auth-form active" autocomplete="on">
+        <label>البريد الإلكتروني</label>
+        <input type="text" id="login-email" inputmode="email" autocomplete="email" placeholder="name@example.com">
+
+        <label>كلمة المرور</label>
+        <input type="password" id="login-pass" autocomplete="current-password" placeholder="••••••••">
+
+        <button type="submit" class="primary" id="login-submit">دخول</button>
+        <div id="login-msg" class="msg"></div>
+      </form>
+
+      <form id="signup-form" class="auth-form" autocomplete="on">
+        <label>الاسم الكامل</label>
+        <input type="text" id="signup-name" autocomplete="name" placeholder="مثال: مينا سمير">
+
+        <label>البريد الإلكتروني</label>
+        <input type="text" id="signup-email" inputmode="email" autocomplete="email" placeholder="name@example.com">
+
+        <label>كلمة المرور (6 أحرف على الأقل)</label>
+        <input type="password" id="signup-pass" autocomplete="new-password" placeholder="••••••••">
+
+        <label>الصفة في الخدمة</label>
+        <select id="signup-role">
+          <option value="servant">خادم</option>
+          <option value="admin">أمين خدمة</option>
+        </select>
+
+        <label>كود الخدمة</label>
+        <input type="password" id="signup-code" autocomplete="off" placeholder="أدخل كود الخدمة">
+        <div class="role-hint">أمين الخدمة له كود خاص، والخادم له كود خاص.</div>
+
+        <button type="submit" class="primary" id="signup-submit">إنشاء حساب</button>
+        <div id="signup-msg" class="msg"></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- التطبيق الرئيسي -->
+  <div id="app" style="display:none;">
+    <div class="header">
+      <img class="logo" src="logo.png" alt="شعار خدمة الشباب">
+      <div class="header-text">
+        <h1>خدمة الشباب - أسرة الرسل</h1>
+        <p id="header-sub">متابعة الحضور والمخدومين</p>
+      </div>
+    </div>
+
+    <div class="user-line-row">
+      <div id="user-line" class="user-line"></div>
+      <button type="button" id="logout-btn" class="logout-btn">خروج</button>
+    </div>
+
+    <div class="subnav-row" id="subnav-row" style="display:none;">
+      <button type="button" class="subnav-btn" id="back-btn">→ رجوع</button>
+      <button type="button" class="subnav-btn" id="home-btn">🏠 الرئيسية</button>
+    </div>
+
+    <div class="tabs" style="display:none;">
+      <button class="tab-btn active" data-tab="home">الرئيسية</button>
+      <button class="tab-btn" data-tab="att">تسجيل الحضور</button>
+      <button class="tab-btn" data-tab="add">بيانات مخدوم</button>
+      <button class="tab-btn" data-tab="roster">قائمة المخدومين</button>
+      <button class="tab-btn" data-tab="bday">أعياد الميلاد</button>
+      <button class="tab-btn" data-tab="stats">الإحصائيات</button>
+      <button class="tab-btn" data-tab="hist">سجل مخدوم</button>
+    </div>
+
+    <!-- الرئيسية -->
+    <div class="panel active" id="panel-home">
+      <div class="home-grid">
+        <button type="button" class="home-tile home-tile-primary home-tile-wide" data-go="att">
+          <span class="home-tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
+          <span class="home-tile-label">تسجيل الحضور</span>
+        </button>
+
+        <button type="button" class="home-tile" data-go="roster">
+          <span class="home-tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+          <span class="home-tile-label">قائمة المخدومين</span>
+        </button>
+
+        <button type="button" class="home-tile" data-go="bday">
+          <span class="home-tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"/><path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1"/><path d="M2 21h20"/><path d="M7 8v2"/><path d="M12 8v2"/><path d="M17 8v2"/><path d="M7 4h.01"/><path d="M12 4h.01"/><path d="M17 4h.01"/></svg></span>
+          <span class="home-tile-label">أعياد الميلاد</span>
+        </button>
+
+        <button type="button" class="home-tile" data-go="stats">
+          <span class="home-tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span>
+          <span class="home-tile-label">الإحصائيات</span>
+        </button>
+
+        <button type="button" class="home-tile" data-go="add">
+          <span class="home-tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg></span>
+          <span class="home-tile-label">بيانات مخدوم</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 1. تسجيل الحضور -->
+    <div class="panel" id="panel-att">
+      <div class="card">
+        <div class="card-title">تسجيل الحضور</div>
+        <label>المرحلة</label>
+        <select id="att-stage"></select>
+
+        <label>الفصل</label>
+        <select id="att-class"></select>
+
+        <label>التاريخ</label>
+        <input type="date" id="att-date">
+
+        <div id="students-box" style="margin-top:16px;"></div>
+
+        <label>ملاحظات عامة للجلسة (اختياري)</label>
+        <textarea id="att-note" rows="2" placeholder="اكتب أي ملاحظات..."></textarea>
+
+        <button class="primary" id="save-att-btn" disabled>حفظ الحضور</button>
+        <div id="att-msg" class="msg"></div>
+      </div>
+    </div>
+
+    <!-- 2. بيانات مخدوم (إضافة / تعديل) -->
+    <div class="panel" id="panel-add">
+      <div class="card">
+        <div class="card-title">بيانات مخدوم</div>
+        <div class="note">ابحث عن مخدوم لتعديل بياناته، أو املأ الحقول لإضافة مخدوم جديد</div>
+
+        <label>بحث بالاسم أو التليفون للتعديل</label>
+        <input type="text" id="student-search" placeholder="اكتب أول حروف الاسم أو رقم الموبايل...">
+        <div id="student-matches"></div>
+
+        <div class="divider"></div>
+
+        <label>المرحلة</label>
+        <select id="add-stage"></select>
+
+        <label>الفصل</label>
+        <input type="text" id="add-class" placeholder="مثال: أولى ثانوي بنين">
+
+        <label>الاسم الثلاثي / الرباعي</label>
+        <input type="text" id="add-name" placeholder="مثال: مينا سمير كامل">
+
+        <label>رقم التليفون</label>
+        <input type="tel" id="add-phone" placeholder="01xxxxxxxxx">
+
+        <label>تاريخ الميلاد</label>
+        <input type="date" id="add-birth">
+
+        <label>العنوان</label>
+        <input type="text" id="add-address" placeholder="المنطقة - الشارع">
+
+        <label>أب الاعتراف</label>
+        <input type="text" id="add-confessor" placeholder="أبونا ...">
+
+        <button class="primary" id="save-student-btn">إضافة مخدوم جديد</button>
+        <button type="button" class="secondary" id="clear-edit-btn" style="display:none;">إلغاء التعديل (إضافة جديد)</button>
+        <div id="add-msg" class="msg"></div>
+      </div>
+    </div>
+
+    <!-- 3. قائمة المخدومين -->
+    <div class="panel" id="panel-roster">
+      <div class="card">
+        <div class="card-title">قائمة المخدومين</div>
+
+        <div id="roster-import-box" style="margin:10px 0 14px;">
+          <button type="button" class="secondary" id="roster-import-btn">📥 استيراد مخدومين (Excel / PDF)</button>
+          <input type="file" id="roster-import-file" accept=".xlsx,.xls,.csv,.pdf" style="display:none;">
+          <div id="roster-import-status" class="msg"></div>
+          <div id="roster-import-preview" style="display:none; margin-top:10px; background:var(--card-alt); border:1px solid var(--border); border-radius:12px; padding:12px;">
+            <div id="roster-import-summary" style="font-size:13.5px; margin-bottom:8px;"></div>
+            <div id="roster-import-table" style="max-height:220px; overflow:auto; font-size:12.5px;"></div>
+            <div style="display:flex; gap:8px; margin-top:10px;">
+              <button type="button" class="primary" id="roster-import-confirm" style="margin-top:0;">تأكيد وحفظ في الخدمة</button>
+              <button type="button" class="secondary" id="roster-import-cancel" style="margin-top:0;">إلغاء</button>
+            </div>
+          </div>
+        </div>
+
+        <label>المرحلة</label>
+        <select id="roster-stage"></select>
+
+        <label>الفصل</label>
+        <select id="roster-class"></select>
+
+        <label>بحث بالاسم أو العنوان</label>
+        <input type="text" id="roster-search" placeholder="اكتب للبحث...">
+
+        <div id="roster-count" class="roster-count"></div>
+        <div id="roster-list"></div>
+      </div>
+    </div>
+
+    <!-- شاشة تأكيد حذف مخدوم -->
+    <div id="delete-confirm-screen" class="confirm-screen" role="dialog" aria-modal="true" aria-labelledby="del-title">
+      <div class="confirm-box">
+        <div id="del-title" class="confirm-title">تأكيد حذف مخدوم</div>
+        <div class="confirm-body">هل أنت متأكد من حذف هذا المخدوم نهائياً من قائمة الفصل؟ لا يمكن التراجع عن هذا الإجراء.</div>
+        <div id="del-meta" class="confirm-meta"></div>
+        <div class="confirm-actions">
+          <button type="button" class="danger-btn" id="del-confirm-btn">نعم، احذف نهائياً</button>
+          <button type="button" class="cancel-btn" id="del-cancel-btn">إلغاء</button>
+        </div>
+        <div id="del-msg" class="msg"></div>
+      </div>
+    </div>
+
+    <!-- 4. أعياد الميلاد -->
+    <div class="panel" id="panel-bday">
+      <div class="card">
+        <div class="card-title">أعياد الميلاد</div>
+        <label>المرحلة</label>
+        <select id="bday-stage"></select>
+
+        <label>الفصل</label>
+        <select id="bday-class"></select>
+
+        <label>الشهر</label>
+        <select id="bday-month">
+          <option value="all">كل الشهور</option>
+          <option value="1">يناير (1)</option>
+          <option value="2">فبراير (2)</option>
+          <option value="3">مارس (3)</option>
+          <option value="4">أبريل (4)</option>
+          <option value="5">مايو (5)</option>
+          <option value="6">يونيو (6)</option>
+          <option value="7">يوليو (7)</option>
+          <option value="8">أغسطس (8)</option>
+          <option value="9">سبتمبر (9)</option>
+          <option value="10">أكتوبر (10)</option>
+          <option value="11">نوفمبر (11)</option>
+          <option value="12">ديسمبر (12)</option>
+        </select>
+
+        <div id="bday-list" style="margin-top:14px;"></div>
+      </div>
+    </div>
+
+    <!-- 5. الإحصائيات -->
+    <div class="panel" id="panel-stats">
+      <div class="card">
+        <div class="card-title">الإحصائيات</div>
+        <label>المرحلة</label>
+        <select id="stats-stage"></select>
+
+        <label>الفصل</label>
+        <select id="stats-class"></select>
+
+        <label>الفترة</label>
+        <select id="stats-range">
+          <option value="30">آخر 30 يوم</option>
+          <option value="90">آخر 90 يوم</option>
+          <option value="all">كل الفترات</option>
+        </select>
+
+        <div id="stats-box" style="margin-top:14px;"></div>
+      </div>
+    </div>
+
+    <!-- 6. سجل مخدوم -->
+    <div class="panel" id="panel-hist">
+      <div class="card">
+        <div class="card-title">سجل مخدوم</div>
+        <div id="hist-student-header" class="note" style="display:none;"></div>
+        <div id="hist-box"></div>
+      </div>
+    </div>
+
+    <!-- الشريط السفلي -->
+    <nav class="bottom-nav" aria-label="التنقل السريع">
+      <button type="button" class="bottom-nav-btn active" data-tab="home">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        <span>الرئيسية</span>
+      </button>
+
+      <button type="button" class="bottom-nav-btn" data-tab="roster">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>المخدومين</span>
+      </button>
+
+      <button type="button" class="bottom-nav-btn bottom-nav-btn-primary" data-tab="att">
+        <span class="bottom-nav-primary-circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
+        <span>الحضور</span>
+      </button>
+
+      <button type="button" class="bottom-nav-btn" data-tab="bday">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"/><path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1"/><path d="M2 21h20"/><path d="M7 8v2"/><path d="M12 8v2"/><path d="M17 8v2"/><path d="M7 4h.01"/><path d="M12 4h.01"/><path d="M17 4h.01"/></svg>
+        <span>أعياد الميلاد</span>
+      </button>
+
+      <button type="button" class="bottom-nav-btn" data-tab="stats">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        <span>الإحصائيات</span>
+      </button>
+    </nav>
+  </div>
+
+<script>
+  var STAGES = ["إعدادي", "ثانوي", "جامعة"];
+  var ALL_CLASSES_TOKEN = "__ALL__";
+  var editingStudent = null;
+  var pendingDelete = null;
+  var ME = null;
+  var ROLE_ADMIN = "admin";
+  var ROLE_SERVANT = "servant";
+  var navHistory = ["home"];
+  var currentTab = "home";
+
+  var WA_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>';
+  var CALL_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>';
+  var DEL_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>';
+
+  function byId(id) { return document.getElementById(id); }
+
+  function normAr(s) {
+    return String(s || "").trim()
+      .replace(/[أإآ]/g, "ا")
+      .replace(/ة/g, "ه")
+      .replace(/ى/g, "ي")
+      .replace(/\s+/g, " ")
+      .toLowerCase();
+  }
+
+  function buildStageSelect(sel, includeAll) {
+    var prev = sel.value;
+    sel.innerHTML = "";
+    if (includeAll) {
+      var oAll = document.createElement("option");
+      oAll.value = "all";
+      oAll.textContent = "كل المراحل";
+      sel.appendChild(oAll);
+    }
+    STAGES.forEach(function (st) {
+      var opt = document.createElement("option");
+      opt.value = st;
+      opt.textContent = st;
+      sel.appendChild(opt);
+    });
+    if (prev && Array.prototype.some.call(sel.options, function (o) { return o.value === prev; })) {
+      sel.value = prev;
+    }
+  }
+
+  function initStageDropdowns() {
+    buildStageSelect(byId("att-stage"), false);
+    buildStageSelect(byId("add-stage"), false);
+    buildStageSelect(byId("roster-stage"), true);
+    buildStageSelect(byId("bday-stage"), true);
+    buildStageSelect(byId("stats-stage"), true);
+  }
+
+  function applyRoleAccess() {
+    var isAdmin = ME && ME.role === ROLE_ADMIN;
+    var roleText = isAdmin ? "أمين خدمة" : "خادم";
+    byId("user-line").textContent = (ME.name || ME.email) + " (" + roleText + ")";
+
+    var addTile = document.querySelector('#panel-home .home-tile[data-go="add"]');
+    if (addTile) addTile.style.display = isAdmin ? "" : "none";
+
+    var importBox = byId("roster-import-box");
+    if (importBox) importBox.style.display = isAdmin ? "" : "none";
+
+    if (!isAdmin && (currentTab === "add" || editingStudent)) {
+      clearEditMode();
+      switchTab("home", false);
+    }
+  }
+
+  function switchTab(name, recordHistory) {
+    if (recordHistory === undefined) recordHistory = true;
+    if (name === "add" && (!ME || ME.role !== ROLE_ADMIN)) {
+      name = "home";
+    }
+    document.querySelectorAll(".tab-btn").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.tab === name);
+    });
+    document.querySelectorAll(".panel").forEach(function (p) {
+      p.classList.remove("active");
+    });
+    var panel = byId("panel-" + name);
+    if (panel) panel.classList.add("active");
+
+    document.querySelectorAll(".bottom-nav-btn").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.tab === name);
+    });
+
+    if (recordHistory && currentTab !== name) {
+      navHistory.push(name);
+    }
+    currentTab = name;
+
+    var subnav = byId("subnav-row");
+    if (subnav) subnav.style.display = name === "home" ? "none" : "flex";
+
+    if (name === "roster") loadRoster();
+    if (name === "bday") loadBirthdays();
+    if (name === "stats") loadStats();
+    window.scrollTo(0, 0);
+  }
+
+  document.querySelectorAll(".tab-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () { switchTab(btn.dataset.tab, true); });
+  });
+  document.querySelectorAll(".home-tile[data-go]").forEach(function (tile) {
+    tile.addEventListener("click", function () { switchTab(tile.dataset.go, true); });
+  });
+  document.querySelectorAll(".bottom-nav-btn[data-tab]").forEach(function (btn) {
+    btn.addEventListener("click", function () { switchTab(btn.dataset.tab, true); });
+  });
+
+  byId("home-btn").addEventListener("click", function () {
+    switchTab("home", true);
+  });
+  byId("back-btn").addEventListener("click", function () {
+    if (navHistory.length > 1) {
+      navHistory.pop();
+      var prev = navHistory[navHistory.length - 1] || "home";
+      switchTab(prev, false);
+    } else {
+      switchTab("home", false);
+    }
+  });
+
+  function waHref(phone) {
+    var d = String(phone || "").replace(/\D/g, "");
+    if (!d) return "";
+    if (d.startsWith("00")) d = d.slice(2);
+    if (d.length === 11 && d.startsWith("01")) d = "2" + d;
+    if (d.length === 10 && d.startsWith("1")) d = "20" + d;
+    return "https://wa.me/" + d;
+  }
+
+  function telHref(phone) {
+    var d = String(phone || "").replace(/[^\d+]/g, "");
+    return d ? "tel:" + d : "";
+  }
+
+  function formatBirthLabel(b) {
+    if (!b) return "";
+    var p = b.split("-");
+    if (p.length !== 3) return b;
+    return parseInt(p[2], 10) + "/" + parseInt(p[1], 10) + "/" + p[0];
+  }
+
+  function populateClassSelect(sel, classes, keepValue, includeAllOption) {
+    var prev = keepValue ? sel.value : "";
+    sel.innerHTML = "";
+    if (includeAllOption) {
+      var oAll = document.createElement("option");
+      oAll.value = ALL_CLASSES_TOKEN;
+      oAll.textContent = "كل الفصول";
+      sel.appendChild(oAll);
+    }
+    if (!classes || !classes.length) {
+      if (!includeAllOption) {
+        var o = document.createElement("option");
+        o.value = "";
+        o.textContent = "لا توجد فصول لهذه المرحلة";
+        sel.appendChild(o);
+      }
+      return;
+    }
+    classes.forEach(function (c) {
+      var opt = document.createElement("option");
+      opt.value = c;
+      opt.textContent = c;
+      sel.appendChild(opt);
+    });
+    if (keepValue && prev && Array.prototype.some.call(sel.options, function (o) { return o.value === prev; })) {
+      sel.value = prev;
+    }
+  }
+
+  function loadClassOptions(keepValue) {
+    var stage = byId("att-stage").value;
+    var clsSel = byId("att-class");
+    clsSel.innerHTML = '<option value="">جاري التحميل...</option>';
+    fbApi.getClasses(stage).then(function (classes) {
+      populateClassSelect(clsSel, classes, keepValue, false);
+      loadStudents();
+    }).catch(function () {
+      clsSel.innerHTML = '<option value="">خطأ في التحميل</option>';
+    });
+  }
+
+  function loadRosterClassOptions(keepValue) {
+    var stage = byId("roster-stage").value;
+    var clsSel = byId("roster-class");
+    var includeAll = (stage === "all");
+    clsSel.innerHTML = '<option value="">جاري التحميل...</option>';
+    fbApi.getClasses(stage).then(function (classes) {
+      populateClassSelect(clsSel, classes, keepValue, includeAll);
+      loadRoster();
+    });
+  }
+
+  function loadBdayClassOptions(keepValue) {
+    var stage = byId("bday-stage").value;
+    var clsSel = byId("bday-class");
+    clsSel.innerHTML = '<option value="">جاري التحميل...</option>';
+    fbApi.getClasses(stage).then(function (classes) {
+      populateClassSelect(clsSel, classes, keepValue, true);
+      loadBirthdays();
+    });
+  }
+
+  function loadStatsClassOptions(keepValue) {
+    var stage = byId("stats-stage").value;
+    var clsSel = byId("stats-class");
+    clsSel.innerHTML = '<option value="">جاري التحميل...</option>';
+    fbApi.getClasses(stage).then(function (classes) {
+      populateClassSelect(clsSel, classes, keepValue, true);
+      loadStats();
+    });
+  }
+
+  byId("att-stage").addEventListener("change", function () { loadClassOptions(false); });
+  byId("att-class").addEventListener("change", loadStudents);
+  byId("att-date").addEventListener("change", loadStudents);
+
+  function loadStudents() {
+    var stage = byId("att-stage").value;
+    var cls = byId("att-class").value;
+    var date = byId("att-date").value;
+    var box = byId("students-box");
+    var btn = byId("save-att-btn");
+    byId("att-msg").textContent = "";
+
+    if (!cls) {
+      box.innerHTML = "";
+      btn.disabled = true;
+      return;
+    }
+
+    box.innerHTML = '<div class="skel skel-line w70"></div><div class="skel skel-line w55"></div><div class="skel skel-line w70"></div>';
+    btn.disabled = true;
+
+    fbApi.getRosterAndAttendance(stage, cls, date).then(function (data) {
+      var list = data.students || [];
+      var existing = data.existing;
+      byId("att-note").value = (existing && existing.note) || "";
+      box.innerHTML = "";
+
+      if (!list.length) {
+        box.innerHTML = '<div class="msg">لا يوجد مخدومون مسجلون في هذا الفصل</div>';
+        btn.disabled = true;
+        return;
+      }
+
+      list.forEach(function (s, idx) {
+        var row = document.createElement("label");
+        row.className = "student-row";
+        row.style.margin = "0";
+        row.style.cursor = "pointer";
+
+        var span = document.createElement("span");
+        span.textContent = (idx + 1) + ". " + s.name;
+
+        var cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.dataset.sid = s.id;
+        cb.dataset.name = s.name;
+        if (existing && existing.records && existing.records[s.id]) {
+          cb.checked = !!existing.records[s.id].present;
+        }
+
+        row.appendChild(span);
+        row.appendChild(cb);
+        box.appendChild(row);
+      });
+
+      btn.disabled = false;
+    }).catch(function () {
+      box.innerHTML = '<div class="msg err">تعذر تحميل أسماء المخدومين</div>';
+      btn.disabled = true;
+    });
+  }
+
+  byId("save-att-btn").addEventListener("click", function () {
+    var stage = byId("att-stage").value;
+    var cls = byId("att-class").value;
+    var date = byId("att-date").value;
+    var note = byId("att-note").value.trim();
+    var cbs = byId("students-box").querySelectorAll("input[type=checkbox]");
+    var records = {};
+    cbs.forEach(function (cb) {
+      records[cb.dataset.sid] = { name: cb.dataset.name, present: cb.checked };
+    });
+
+    var btn = byId("save-att-btn");
+    btn.disabled = true;
+    byId("att-msg").textContent = "جاري الحفظ...";
+    byId("att-msg").className = "msg";
+
+    fbApi.saveAttendance({ stage: stage, cls: cls, date: date, note: note, records: records }).then(function (res) {
+      btn.disabled = false;
+      byId("att-msg").textContent = "تم الحفظ بنجاح (" + res.presentCount + " حاضر من " + res.totalCount + ")";
+      byId("att-msg").className = "msg ok";
+    }).catch(function (err) {
+      btn.disabled = false;
+      byId("att-msg").textContent = "خطأ أثناء الحفظ: " + ((err && (err.code || err.message)) || "حاول مرة أخرى");
+      byId("att-msg").className = "msg err";
+    });
+  });
+
+  function openStudentHistory(sid, name) {
+    byId("hist-student-header").style.display = "block";
+    byId("hist-student-header").textContent = "سجل حضور: " + name;
+    byId("hist-box").innerHTML = '<div class="skel skel-line w70"></div><div class="skel skel-line w55"></div>';
+    switchTab("hist", true);
+
+    fbApi.getStudentHistory(sid).then(function (items) {
+      var box = byId("hist-box");
+      if (!items || !items.length) {
+        box.innerHTML = '<div class="msg">لا يوجد سجل حضور مسجل لهذا المخدوم</div>';
+        return;
+      }
+      box.innerHTML = "";
+      items.forEach(function (it) {
+        var div = document.createElement("div");
+        div.className = "hist-item";
+        var stClass = it.present ? "present" : "absent";
+        var stText = it.present ? "حاضر" : "غائب";
+        div.innerHTML =
+          '<div class="hist-top"><span class="hist-date">' + it.date + '</span><span class="hist-status ' + stClass + '">' + stText + '</span></div>' +
+          (it.note ? '<div class="hist-note">' + it.note + '</div>' : '');
+        box.appendChild(div);
+      });
+    });
+  }
+
+  function clearEditMode() {
+    editingStudent = null;
+    byId("save-student-btn").textContent = "إضافة مخدوم جديد";
+    byId("clear-edit-btn").style.display = "none";
+    byId("add-name").value = "";
+    byId("add-phone").value = "";
+    byId("add-birth").value = "";
+    byId("add-address").value = "";
+    byId("add-confessor").value = "";
+    byId("student-search").value = "";
+    byId("student-matches").innerHTML = "";
+  }
+
+  function startEditStudent(s) {
+    if (!ME || ME.role !== ROLE_ADMIN) return;
+    editingStudent = { id: s.id, stage: s.stage, cls: s.cls };
+    byId("add-stage").value = s.stage;
+    byId("add-class").value = s.cls;
+    byId("add-name").value = s.name || "";
+    byId("add-phone").value = s.phone || "";
+    byId("add-birth").value = s.birth || "";
+    byId("add-address").value = s.address || "";
+    byId("add-confessor").value = s.confessor || "";
+    byId("save-student-btn").textContent = "حفظ التعديلات";
+    byId("clear-edit-btn").style.display = "block";
+    byId("add-msg").textContent = "";
+    byId("student-matches").innerHTML = "";
+    switchTab("add", true);
+  }
+
+  byId("clear-edit-btn").addEventListener("click", function () {
+    clearEditMode();
+    byId("add-msg").textContent = "";
+  });
+
+  var searchTimer = null;
+  byId("student-search").addEventListener("input", function () {
+    var q = this.value.trim();
+    clearTimeout(searchTimer);
+    if (q.length < 2) {
+      byId("student-matches").innerHTML = "";
+      return;
+    }
+    searchTimer = setTimeout(function () {
+      fbApi.searchStudents(q).then(function (matches) {
+        var box = byId("student-matches");
+        box.innerHTML = "";
+        if (!matches.length) {
+          box.innerHTML = '<div class="msg">لا توجد نتائج مطابقة</div>';
+          return;
+        }
+        matches.forEach(function (m) {
+          var b = document.createElement("button");
+          b.type = "button";
+          b.className = "match-item";
+          b.innerHTML = m.name + "<small>" + m.stage + " - " + m.cls + (m.phone ? " • " + m.phone : "") + "</small>";
+          b.addEventListener("click", function () { startEditStudent(m); });
+          box.appendChild(b);
+        });
+      });
+    }, 250);
+  });
+
+  byId("save-student-btn").addEventListener("click", function () {
+    if (!ME || ME.role !== ROLE_ADMIN) {
+      byId("add-msg").textContent = "إضافة وتعديل المخدومين متاح لأمين الخدمة فقط";
+      byId("add-msg").className = "msg err";
+      return;
+    }
+    var payload = {
+      id: editingStudent ? editingStudent.id : "",
+      oldStage: editingStudent ? editingStudent.stage : "",
+      oldClass: editingStudent ? editingStudent.cls : "",
+      stage: byId("add-stage").value,
+      cls: byId("add-class").value.trim(),
+      name: byId("add-name").value.trim(),
+      phone: byId("add-phone").value.trim(),
+      birth: byId("add-birth").value,
+      address: byId("add-address").value.trim(),
+      confessor: byId("add-confessor").value.trim()
+    };
+
+    if (!payload.name || !payload.cls) {
+      byId("add-msg").textContent = "الاسم والفصل مطلوبان";
+      byId("add-msg").className = "msg err";
+      return;
+    }
+
+    var btn = byId("save-student-btn");
+    btn.disabled = true;
+    byId("add-msg").textContent = "جاري الحفظ...";
+    byId("add-msg").className = "msg";
+
+    fbApi.saveStudent(payload).then(function (res) {
+      btn.disabled = false;
+      byId("add-msg").textContent = res.updated ? "تم تحديث بيانات المخدوم" : "تمت إضافة المخدوم بنجاح";
+      byId("add-msg").className = "msg ok";
+      clearEditMode();
+      loadClassOptions(true);
+      loadRosterClassOptions(true);
+      loadBdayClassOptions(true);
+      loadStatsClassOptions(true);
+    }).catch(function (err) {
+      btn.disabled = false;
+      byId("add-msg").textContent = "خطأ أثناء الحفظ: " + ((err && (err.code || err.message)) || "حاول مرة أخرى");
+      byId("add-msg").className = "msg err";
+    });
+  });
+
+  function openDeleteConfirm(s, rowEl) {
+    if (!ME || ME.role !== ROLE_ADMIN) return;
+    pendingDelete = { s: s, rowEl: rowEl };
+    byId("del-meta").innerHTML =
+      "<div><b>الاسم:</b> " + s.name + "</div>" +
+      "<div><b>المرحلة:</b> " + s.stage + "</div>" +
+      "<div><b>الفصل:</b> " + s.cls + "</div>" +
+      (s.phone ? "<div><b>التليفون:</b> " + s.phone + "</div>" : "");
+    byId("del-msg").textContent = "";
+    byId("del-msg").className = "msg";
+    byId("del-confirm-btn").disabled = false;
+    byId("del-cancel-btn").disabled = false;
+    byId("delete-confirm-screen").classList.add("open");
+  }
+
+  function closeDeleteConfirm() {
+    pendingDelete = null;
+    byId("delete-confirm-screen").classList.remove("open");
+  }
+
+  byId("del-cancel-btn").addEventListener("click", closeDeleteConfirm);
+
+  byId("del-confirm-btn").addEventListener("click", function () {
+    if (!pendingDelete) return;
+    var s = pendingDelete.s;
+    var rowEl = pendingDelete.rowEl;
+    byId("del-confirm-btn").disabled = true;
+    byId("del-cancel-btn").disabled = true;
+    byId("del-msg").textContent = "جاري الحذف...";
+    byId("del-msg").className = "msg";
+
+    fbApi.deleteStudent({ id: s.id, stage: s.stage, cls: s.cls }).then(function () {
+      if (rowEl && rowEl.parentNode) rowEl.parentNode.removeChild(rowEl);
+      var cntEl = byId("roster-count");
+      var rem = byId("roster-list").querySelectorAll(".roster-item").length;
+      cntEl.textContent = "العدد: " + rem;
+      closeDeleteConfirm();
+      loadClassOptions(true);
+      loadRosterClassOptions(true);
+      loadBdayClassOptions(true);
+      loadStatsClassOptions(true);
+    }).catch(function (err) {
+      byId("del-confirm-btn").disabled = false;
+      byId("del-cancel-btn").disabled = false;
+      byId("del-msg").textContent = "خطأ أثناء الحذف: " + ((err && (err.code || err.message)) || "حاول مرة أخرى");
+      byId("del-msg").className = "msg err";
+    });
+  });
+
+  byId("roster-stage").addEventListener("change", function () { loadRosterClassOptions(false); });
+  byId("roster-class").addEventListener("change", loadRoster);
+  byId("roster-search").addEventListener("input", loadRoster);
+
+  function loadRoster() {
+    var stage = byId("roster-stage").value;
+    var cls = byId("roster-class").value;
+    var q = normAr(byId("roster-search").value);
+    var listEl = byId("roster-list");
+    var cntEl = byId("roster-count");
+    var isAdmin = ME && ME.role === ROLE_ADMIN;
+
+    if (!cls) {
+      cntEl.textContent = "";
+      listEl.innerHTML = '<div class="msg">لا يوجد مخدومون</div>';
+      return;
+    }
+
+    cntEl.textContent = "";
+    listEl.innerHTML = '<div class="skel skel-line w70"></div><div class="skel skel-line w55"></div>';
+
+    fbApi.getRoster(stage, cls).then(function (list) {
+      var filtered = (list || []).filter(function (s) {
+        if (!q) return true;
+        return normAr(s.name).indexOf(q) !== -1 || normAr(s.address).indexOf(q) !== -1 || normAr(s.phone).indexOf(q) !== -1;
+      });
+
+      cntEl.textContent = "العدد: " + filtered.length;
+      listEl.innerHTML = "";
+
+      if (!filtered.length) {
+        listEl.innerHTML = '<div class="msg">لا يوجد مخدومون مطابقون</div>';
+        return;
+      }
+
+      filtered.forEach(function (s, idx) {
+        var row = document.createElement("div");
+        row.className = "roster-item";
+
+        var txt = document.createElement("div");
+        txt.className = "roster-text" + (isAdmin ? " roster-text-clickable" : "");
+
+        var nm = document.createElement("div");
+        nm.className = "roster-name";
+        nm.textContent = (idx + 1) + ". " + s.name;
+        txt.appendChild(nm);
+
+        var subParts = [];
+        if (stage === "all") subParts.push(s.stage + " - " + s.cls);
+        if (s.address) subParts.push(s.address);
+        if (s.confessor) subParts.push(s.confessor);
+        if (subParts.length) {
+          var adr = document.createElement("div");
+          adr.className = "roster-address";
+          adr.textContent = subParts.join(" • ");
+          txt.appendChild(adr);
+        }
+
+        if (isAdmin) {
+          txt.addEventListener("click", function () { startEditStudent(s); });
+        }
+
+        var actions = document.createElement("div");
+        actions.className = "roster-actions";
+
+        var wUrl = waHref(s.phone);
+        var waA = document.createElement("a");
+        waA.className = "roster-icon wa" + (wUrl ? "" : " disabled");
+        if (wUrl) { waA.href = wUrl; waA.target = "_blank"; waA.rel = "noopener"; }
+        waA.title = "واتساب";
+        waA.innerHTML = WA_SVG;
+
+        var tUrl = telHref(s.phone);
+        var callA = document.createElement("a");
+        callA.className = "roster-icon call" + (tUrl ? "" : " disabled");
+        if (tUrl) callA.href = tUrl;
+        callA.title = "اتصال";
+        callA.innerHTML = CALL_SVG;
+
+        actions.appendChild(waA);
+        actions.appendChild(callA);
+
+        if (isAdmin) {
+          var delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "roster-icon danger";
+          delBtn.title = "حذف";
+          delBtn.innerHTML = DEL_SVG;
+          delBtn.addEventListener("click", function (ev) {
+            ev.stopPropagation();
+            openDeleteConfirm(s, row);
+          });
+          actions.appendChild(delBtn);
+        }
+
+        row.appendChild(txt);
+        row.appendChild(actions);
+        listEl.appendChild(row);
+      });
+    });
+  }
+
+  /* استيراد المخدومين من ملف Excel أو PDF */
+  (function initRosterFileImport() {
+    var btn = byId("roster-import-btn");
+    var fileInp = byId("roster-import-file");
+    var statusEl = byId("roster-import-status");
+    var prevBox = byId("roster-import-preview");
+    var sumEl = byId("roster-import-summary");
+    var tblEl = byId("roster-import-table");
+    var confirmBtn = byId("roster-import-confirm");
+    var cancelBtn = byId("roster-import-cancel");
+    if (!btn || !fileInp || !confirmBtn) return;
+
+    var parsedGroups = null;
+
+    var HEADER_ALIASES = {
+      "الاسم": ["الاسم", "اسم المخدوم", "الاسم بالكامل", "الاسم الثلاثي", "الاسم الرباعي", "name"],
+      "رقم التليفون": ["رقم التليفون", "التليفون", "رقم الموبايل", "الموبايل", "الهاتف", "رقم الهاتف", "phone"],
+      "تاريخ الميلاد": ["تاريخ الميلاد", "الميلاد", "تاريخ ميلاد", "birth", "birthday"],
+      "العنوان": ["العنوان", "السكن", "محل السكن", "address"],
+      "أب الاعتراف": ["أب الاعتراف", "اب الاعتراف", "الاعتراف", "confessor"],
+      "الفصل": ["الفصل", "اسم الفصل", "class"],
+      "المرحلة": ["المرحلة", "المرحلة الدراسية", "الصف", "stage"]
+    };
+
+    function normHeader(h) {
+      return normAr(h).replace(/[_-]+/g, " ").trim();
+    }
+
+    function mapHeaders(headerRow) {
+      var map = {};
+      var normCols = (headerRow || []).map(function (c, idx) {
+        return { idx: idx, key: normHeader(c) };
+      });
+      Object.keys(HEADER_ALIASES).forEach(function (target) {
+        var aliases = HEADER_ALIASES[target].map(normHeader);
+        var found = normCols.find(function (col) { return aliases.indexOf(col.key) !== -1; });
+        map[target] = found ? found.idx : -1;
+      });
+      return map;
+    }
+
+    function fixBirthVal(v) {
+      if (v instanceof Date && !isNaN(v.getTime())) {
+        return v.getFullYear() + "-" + ("0" + (v.getMonth() + 1)).slice(-2) + "-" + ("0" + v.getDate()).slice(-2);
+      }
+      var s = String(v || "").trim();
+      if (!s) return "";
+      var m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (m) return m[1] + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[3]).slice(-2);
+      m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+      if (m) return m[3] + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[1]).slice(-2);
+      return "";
+    }
+
+    function fixPhoneVal(v) {
+      var s = String(v || "").trim().replace(/\s+/g, "");
+      return (/^1\d{9}$/.test(s)) ? "0" + s : s;
+    }
+
+    function makeClsKey(c) {
+      return normAr(c).replace(/[\s\/\\.#$\[\]]+/g, "-");
+    }
+
+    function makeRid(stage, cls) {
+      return stage + "__" + makeClsKey(cls);
+    }
+
+    function randId() {
+      var a = "", c = "abcdefghijklmnopqrstuvwxyz0123456789";
+      for (var i = 0; i < 12; i++) a += c[Math.floor(Math.random() * c.length)];
+      return a;
+    }
+
+    function buildGroupsFromRows(rows) {
+      if (!rows || rows.length < 2) {
+        return { error: "الملف لا يحتوي على صفوف بيانات كافية (يجب وجود صف عناوين وصف بيانات واحد على الأقل)." };
+      }
+      var colMap = mapHeaders(rows[0]);
+      var missing = ["الاسم", "الفصل", "المرحلة"].filter(function (k) { return colMap[k] < 0; });
+      if (missing.length) {
+        return { error: "أعمدة أساسية ناقصة: " + missing.join("، ") };
+      }
+
+      var groups = {}, skipped = 0, total = 0, seen = {};
+      rows.slice(1).forEach(function (r) {
+        function getCol(k) {
+          var idx = colMap[k];
+          return idx >= 0 ? String(r[idx] || "").trim() : "";
+        }
+        var rec = {
+          "الاسم": getCol("الاسم"),
+          "رقم التليفون": fixPhoneVal(getCol("رقم التليفون")),
+          "تاريخ الميلاد": fixBirthVal(getCol("تاريخ الميلاد")),
+          "العنوان": getCol("العنوان"),
+          "أب الاعتراف": getCol("أب الاعتراف"),
+          "الفصل": getCol("الفصل"),
+          "المرحلة": getCol("المرحلة")
+        };
+        if (!rec["الاسم"] || !rec["الفصل"] || !rec["المرحلة"]) {
+          skipped++;
+          return;
+        }
+        var dupKey = rec["المرحلة"] + "|" + normAr(rec["الاسم"]);
+        if (seen[dupKey]) {
+          skipped++;
+          return;
+        }
+        seen[dupKey] = 1;
+        var k = makeRid(rec["المرحلة"], rec["الفصل"]);
+        (groups[k] = groups[k] || { stage: rec["المرحلة"], cls: rec["الفصل"], list: [] }).list.push(rec);
+        total++;
+      });
+
+      if (!total) {
+        return { error: "لم يتم العثور على صفوف صالحة للاستيراد بعد التحقق من الاسم والمرحلة والفصل." };
+      }
+      return { groups: groups, total: total, skipped: skipped };
+    }
+
+    function parsePdfTextToRows(fullText) {
+      var lines = String(fullText || "")
+        .split(/\r?\n/)
+        .map(function (l) { return l.trim(); })
+        .filter(Boolean);
+      if (!lines.length) return [];
+
+      var sep = lines.some(function (l) { return l.indexOf("|") !== -1; }) ? "|" :
+                (lines.some(function (l) { return l.indexOf("\t") !== -1; }) ? "\t" :
+                (lines.some(function (l) { return l.indexOf(",") !== -1; }) ? "," : /\s{2,}/));
+
+      return lines.map(function (l) {
+        return l.split(sep).map(function (cell) { return cell.trim(); });
+      });
+    }
+
+    function extractPdfRows(file) {
+      return file.arrayBuffer().then(function (buf) {
+        if (!window.pdfjsLib) {
+          throw new Error("مكتبة قراءة PDF غير محمّلة.");
+        }
+        if (window.pdfjsLib.GlobalWorkerOptions) {
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+            "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+        }
+        return window.pdfjsLib.getDocument({ data: buf }).promise.then(function (pdf) {
+          var pagePromises = [];
+          for (var p = 1; p <= pdf.numPages; p++) {
+            pagePromises.push(pdf.getPage(p).then(function (page) {
+              return page.getTextContent().then(function (tc) {
+                var items = tc.items || [];
+                var lineMap = {};
+                items.forEach(function (it) {
+                  var str = (it.str || "").trim();
+                  if (!str) return;
+                  var y = Math.round((it.transform && it.transform[5]) || 0);
+                  var x = (it.transform && it.transform[4]) || 0;
+                  if (!lineMap[y]) lineMap[y] = [];
+                  lineMap[y].push({ x: x, str: str });
+                });
+                var ys = Object.keys(lineMap).map(Number).sort(function (a, b) { return b - a; });
+                return ys.map(function (y) {
+                  var rowItems = lineMap[y].sort(function (a, b) { return b.x - a.x; });
+                  return rowItems.map(function (z) { return z.str; }).join("  ");
+                }).join("\n");
+              });
+            }));
+          }
+          return Promise.all(pagePromises).then(function (pagesText) {
+            return parsePdfTextToRows(pagesText.join("\n"));
+          });
+        });
+      });
+    }
+
+    function extractSheetRows(file) {
+      return file.arrayBuffer().then(function (buf) {
+        if (!window.XLSX) {
+          throw new Error("مكتبة قراءة Excel غير محمّلة.");
+        }
+        var wb = window.XLSX.read(buf, { type: "array", cellDates: true });
+        var firstSheetName = wb.SheetNames[0];
+        if (!firstSheetName) return [];
+        var ws = wb.Sheets[firstSheetName];
+        return window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+      });
+    }
+
+    function renderPreview(result) {
+      if (result.error) {
+        parsedGroups = null;
+        prevBox.style.display = "none";
+        statusEl.textContent = result.error;
+        statusEl.className = "msg err";
+        return;
+      }
+      parsedGroups = result.groups;
+      var gKeys = Object.keys(parsedGroups);
+      statusEl.textContent = "";
+      statusEl.className = "msg";
+      sumEl.innerHTML =
+        '<div class="msg ok" style="text-align:right; margin:0;">جاهز للاستيراد: <b>' + result.total +
+        '</b> مخدوم في <b>' + gKeys.length + '</b> فصل</div>' +
+        (result.skipped ? '<div class="msg err" style="text-align:right; margin:4px 0 0;">تم تجاهل ' + result.skipped + ' صف (بيانات ناقصة أو مكررة في نفس المرحلة)</div>' : '');
+
+      var html = '<table style="width:100%; border-collapse:collapse;"><tr><th style="text-align:right; padding:4px;">المرحلة</th><th style="text-align:right; padding:4px;">الفصل</th><th style="text-align:right; padding:4px;">العدد</th></tr>';
+      gKeys.forEach(function (k) {
+        var g = parsedGroups[k];
+        html += '<tr><td style="padding:4px; border-top:1px solid var(--border);">' + g.stage +
+                '</td><td style="padding:4px; border-top:1px solid var(--border);">' + g.cls +
+                '</td><td style="padding:4px; border-top:1px solid var(--border);">' + g.list.length + '</td></tr>';
+      });
+      html += '</table>';
+      tblEl.innerHTML = html;
+      prevBox.style.display = "block";
+    }
+
+    btn.addEventListener("click", function () {
+      if (!ME || ME.role !== ROLE_ADMIN) {
+        statusEl.textContent = "الاستيراد الجماعي متاح لحساب أمين الخدمة فقط.";
+        statusEl.className = "msg err";
+        return;
+      }
+      fileInp.value = "";
+      fileInp.click();
+    });
+
+    cancelBtn.addEventListener("click", function () {
+      parsedGroups = null;
+      prevBox.style.display = "none";
+      statusEl.textContent = "";
+      fileInp.value = "";
+    });
+
+    fileInp.addEventListener("change", function () {
+      var f = this.files && this.files[0];
+      if (!f) return;
+      prevBox.style.display = "none";
+      statusEl.textContent = "جاري قراءة الملف...";
+      statusEl.className = "msg";
+
+      var isPdf = /\.pdf$/i.test(f.name) || f.type === "application/pdf";
+      var readerPromise = isPdf ? extractPdfRows(f) : extractSheetRows(f);
+
+      readerPromise.then(function (rows) {
+        renderPreview(buildGroupsFromRows(rows));
+      }).catch(function (err) {
+        parsedGroups = null;
+        statusEl.textContent = "تعذر قراءة الملف: " + ((err && err.message) || "خطأ غير معروف") +
+          (isPdf ? " (تأكد أن ملف PDF يحتوي على نص قابل للنسخ وليس صورة ممسوحة ضوئياً)." : "");
+        statusEl.className = "msg err";
+      });
+    });
+
+    confirmBtn.addEventListener("click", function () {
+      if (!parsedGroups) return;
+      if (!firebase.apps.length || !firebase.auth().currentUser) {
+        statusEl.textContent = "يلزم تسجيل الدخول أولاً قبل الحفظ.";
+        statusEl.className = "msg err";
+        return;
+      }
+
+      var svc = (window.FB_CONFIG && window.FB_CONFIG.service) || "main";
+      var db = firebase.firestore();
+      var base = "services/" + svc + "/";
+      var keys = Object.keys(parsedGroups);
+      var idx = {}, structure = {}, ops = [];
+
+      keys.forEach(function (k) {
+        var g = parsedGroups[k];
+        var students = {};
+        g.list.forEach(function (rec) {
+          var sid = randId();
+          students[sid] = rec;
+          (idx[g.stage] = idx[g.stage] || {})[sid] = {
+            n: normAr(rec["الاسم"]),
+            nm: rec["الاسم"],
+            rid: k,
+            cls: g.cls
+          };
+        });
+        (structure[g.stage] = structure[g.stage] || {})[makeClsKey(g.cls)] = g.cls;
+        ops.push([
+          base + "rosters/" + k,
+          { svc: svc, stage: g.stage, cls: g.cls, clsKey: makeClsKey(g.cls), students: students },
+          false
+        ]);
+      });
+
+      Object.keys(idx).forEach(function (st) {
+        ops.push([base + "idx/" + st, { e: idx[st] }, false]);
+      });
+      ops.push([base + "public/structure", { stages: structure }, true]);
+
+      confirmBtn.disabled = true;
+      cancelBtn.disabled = true;
+      statusEl.textContent = "جاري حفظ البيانات في قاعدة البيانات...";
+      statusEl.className = "msg";
+
+      var offset = 0;
+      function commitNextBatch() {
+        if (offset >= ops.length) {
+          confirmBtn.disabled = false;
+          cancelBtn.disabled = false;
+          parsedGroups = null;
+          prevBox.style.display = "none";
+          fileInp.value = "";
+          statusEl.textContent = "تم استيراد وحفظ المخدومين بنجاح ✔";
+          statusEl.className = "msg ok";
+          if (typeof loadRoster === "function") loadRoster();
+          if (typeof loadRosterClassOptions === "function") loadRosterClassOptions(true);
+          if (typeof loadClassOptions === "function") loadClassOptions(true);
+          if (typeof loadBdayClassOptions === "function") loadBdayClassOptions(true);
+          if (typeof loadStatsClassOptions === "function") loadStatsClassOptions(true);
+          return;
+        }
+        var batch = db.batch();
+        var chunk = ops.slice(offset, offset + 300);
+        offset += 300;
+        chunk.forEach(function (op) {
+          batch.set(db.doc(op[0]), op[1], op[2] ? { merge: true } : {});
+        });
+        batch.commit().then(commitNextBatch, function (err) {
+          confirmBtn.disabled = false;
+          cancelBtn.disabled = false;
+          statusEl.textContent = "خطأ أثناء الحفظ في Firestore: " + ((err && (err.code || err.message)) || "حاول مرة أخرى");
+          statusEl.className = "msg err";
+        });
+      }
+
+      commitNextBatch();
+    });
+  })();
+
+  byId("bday-stage").addEventListener("change", function () { loadBdayClassOptions(false); });
+  byId("bday-class").addEventListener("change", loadBirthdays);
+  byId("bday-month").addEventListener("change", loadBirthdays);
+
+  function loadBirthdays() {
+    var stage = byId("bday-stage").value;
+    var cls = byId("bday-class").value;
+    var monthVal = byId("bday-month").value;
+    var listEl = byId("bday-list");
+    listEl.innerHTML = '<div class="skel skel-line w70"></div><div class="skel skel-line w55"></div>';
+
+    fbApi.getBirthdays(stage, cls, monthVal).then(function (items) {
+      listEl.innerHTML = "";
+      if (!items || !items.length) {
+        listEl.innerHTML = '<div class="msg">لا توجد أعياد ميلاد مطابقة</div>';
+        return;
+      }
+      items.forEach(function (it) {
+        var row = document.createElement("div");
+        row.className = "bday-card";
+
+        var info = document.createElement("div");
+        info.className = "bday-info";
+
+        var nm = document.createElement("div");
+        nm.className = "bday-name";
+        nm.textContent = it.name;
+
+        var meta = document.createElement("div");
+        meta.className = "bday-meta";
+        meta.textContent = formatBirthLabel(it.birth) + " • " + it.stage + " - " + it.cls;
+
+        info.appendChild(nm);
+        info.appendChild(meta);
+
+        var badge = document.createElement("span");
+        badge.className = "bday-badge" + (it.isToday ? " today" : "");
+        badge.textContent = it.isToday ? "النهاردة 🎉" : ("يوم " + it.day);
+
+        var wUrl = waHref(it.phone);
+        var waA = document.createElement("a");
+        waA.className = "bday-wa" + (wUrl ? "" : " disabled");
+        if (wUrl) {
+          waA.href = wUrl + "?text=" + encodeURIComponent("كل سنة وأنت طيب يا " + it.name + " 🎉🎂");
+          waA.target = "_blank";
+          waA.rel = "noopener";
+        }
+        waA.innerHTML = WA_SVG;
+
+        row.appendChild(info);
+        row.appendChild(badge);
+        row.appendChild(waA);
+        listEl.appendChild(row);
+      });
+    });
+  }
+
+  byId("stats-stage").addEventListener("change", function () { loadStatsClassOptions(false); });
+  byId("stats-class").addEventListener("change", loadStats);
+  byId("stats-range").addEventListener("change", loadStats);
+
+  function loadStats() {
+    var stage = byId("stats-stage").value;
+    var cls = byId("stats-class").value;
+    var range = byId("stats-range").value;
+    var box = byId("stats-box");
+    box.innerHTML = '<div class="skel skel-line w70"></div><div class="skel skel-line w55"></div>';
+
+    fbApi.getStats(stage, cls, range).then(function (st) {
+      if (!st || !st.sessionsCount) {
+        box.innerHTML = '<div class="msg">لا توجد بيانات حضور في هذه الفترة</div>';
+        return;
+      }
+      var avg = st.totalCount ? Math.round((st.presentSum / st.totalCount) * 100) : 0;
+      var html =
+        '<div class="stat-summary">' +
+          '<div class="big">' + avg + '%</div>' +
+          '<div class="sub">متوسط الحضور (' + st.sessionsCount + ' جلسة مسجلة)</div>' +
+        '</div>';
+
+      (st.byStudent || []).forEach(function (s) {
+        var pct = s.sessions ? Math.round((s.present / s.sessions) * 100) : 0;
+        html +=
+          '<div class="stat-bar-row">' +
+            '<div class="stat-bar-head"><span>' + s.name + '</span><span>' + s.present + '/' + s.sessions + ' (' + pct + '%)</span></div>' +
+            '<div class="stat-bar-track"><div class="stat-bar-fill" style="width:' + pct + '%;"></div></div>' +
+          '</div>';
+      });
+      box.innerHTML = html;
+    });
+  }
+
+  document.querySelectorAll(".auth-tab").forEach(function (t) {
+    t.addEventListener("click", function () {
+      var mode = t.dataset.authTab;
+      document.querySelectorAll(".auth-tab").forEach(function (x) { x.classList.toggle("active", x.dataset.authTab === mode); });
+      document.querySelectorAll(".auth-form").forEach(function (f) { f.classList.toggle("active", f.id === mode + "-form"); });
+      byId("login-msg").textContent = "";
+      byId("signup-msg").textContent = "";
+    });
+  });
+
+  function showAuthScreen(msg) {
+    byId("boot-msg").style.display = "none";
+    byId("app").style.display = "none";
+    byId("auth-screen").style.display = "block";
+    if (msg) {
+      byId("login-msg").textContent = msg;
+      byId("login-msg").className = "msg err";
+    }
+  }
+
+  function showMainApp(user) {
+    ME = user;
+    byId("boot-msg").style.display = "none";
+    byId("auth-screen").style.display = "none";
+    byId("app").style.display = "block";
+    applyRoleAccess();
+    byId("att-date").value = new Date().toISOString().slice(0, 10);
+    initStageDropdowns();
+    loadClassOptions(false);
+    loadRosterClassOptions(false);
+    loadBdayClassOptions(false);
+    loadStatsClassOptions(false);
+    switchTab("home", false);
+  }
+
+  byId("login-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var email = byId("login-email").value.trim();
+    var pass = byId("login-pass").value;
+    if (!email || !pass) {
+      byId("login-msg").textContent = "أدخل البريد الإلكتروني وكلمة المرور";
+      byId("login-msg").className = "msg err";
+      return;
+    }
+    byId("login-submit").disabled = true;
+    byId("login-msg").textContent = "جاري الدخول...";
+    byId("login-msg").className = "msg";
+
+    fbApi.signIn(email, pass).then(function (user) {
+      byId("login-submit").disabled = false;
+      showMainApp(user);
+    }).catch(function (err) {
+      byId("login-submit").disabled = false;
+      byId("login-msg").textContent = (err && err.message) || "تعذر تسجيل الدخول";
+      byId("login-msg").className = "msg err";
+    });
+  });
+
+  byId("signup-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var name = byId("signup-name").value.trim();
+    var email = byId("signup-email").value.trim();
+    var pass = byId("signup-pass").value;
+    var role = byId("signup-role").value;
+    var code = byId("signup-code").value.trim();
+
+    if (!name || !email || !pass || !code) {
+      byId("signup-msg").textContent = "برجاء استكمال جميع الحقول";
+      byId("signup-msg").className = "msg err";
+      return;
+    }
+    byId("signup-submit").disabled = true;
+    byId("signup-msg").textContent = "جاري إنشاء الحساب...";
+    byId("signup-msg").className = "msg";
+
+    fbApi.signUp({ name: name, email: email, password: pass, role: role, code: code }).then(function (user) {
+      byId("signup-submit").disabled = false;
+      showMainApp(user);
+    }).catch(function (err) {
+      byId("signup-submit").disabled = false;
+      byId("signup-msg").textContent = (err && err.message) || "تعذر إنشاء الحساب";
+      byId("signup-msg").className = "msg err";
+    });
+  });
+
+  byId("logout-btn").addEventListener("click", function () {
+    fbApi.signOut().then(function () {
+      ME = null;
+      showAuthScreen("");
+    });
+  });
+
+  fbApi.onAuthReady(function (user) {
+    if (user) showMainApp(user);
+    else showAuthScreen("");
+  });
+</script>
+</body>
+</html>
