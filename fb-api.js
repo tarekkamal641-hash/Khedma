@@ -115,6 +115,7 @@
     var store = opts.store, auth = opts.auth, SVC = opts.service || "main", nowFn = opts.now || function () { return new Date(); };
     var sha = opts.sha256;
     var me = null;                       // مستند المستخدم الحالي
+    var synced = {};
     var cache = {};                      // مستندات اتقرت (روستر/فهرس/هيكل)
     function P(x) { return "services/" + SVC + "/" + x; }
 
@@ -145,8 +146,9 @@
     }
     function syncUsernameMapping(u) {
       var em = auth.currentEmail && auth.currentEmail();
-      if (!em || !u || !u.username) return Promise.resolve();
-      return usernameKey(u.username).then(function (k) {
+      if (!u || !u.username) return Promise.resolve();
+      if (!em) return syncServantEntry(u);
+      return syncServantEntry(u).then(function () { return usernameKey(u.username); }).then(function (k) {
         return store.get("usernames/" + k).then(function (d) {
           if (d && d.email === em) return;
           return store.commit([{ op: "set", path: "usernames/" + k, data: { email: em, uid: u.uid } }]);
@@ -161,7 +163,9 @@
         if (!uid) throw FBError("AUTH_REQUIRED");
         return store.get("users/" + uid).then(function (u) {
           if (!u) throw FBError("AUTH_REQUIRED");
-          me = u; me.uid = uid; return me;
+          me = u; me.uid = uid;
+          if (!synced[uid]) { synced[uid] = true; syncServantEntry(me); }   // مرة في كل جلسة: نحدّث بيانات الخادم في الدليل
+          return me;
         });
       });
     }
@@ -705,7 +709,8 @@
       var patch = { phone: trim(data.phone), birth: trim(data.birth), address: trim(data.address), qualification: trim(data.qualification) };
       if (!patch.phone) return Promise.reject(FBError("اكتب رقم التليفون"));
       return store.commit([{ op: "update", path: "users/" + u.uid, data: patch }]).then(function () {
-        for (var k in patch) me[k] = patch[k]; return { status: "success" };
+        for (var k in patch) me[k] = patch[k];
+        return syncServantEntry(me).then(function () { return { status: "success" }; });
       });
     }
     function changePassword(u, oldPw, newPw) {
@@ -722,6 +727,43 @@
       var patch = { photo: data || DEL, thumb: thumb || DEL };
       return store.commit([{ op: "update", path: "users/" + u.uid, data: patch }]).then(function () {
         u.photo = data || ""; u.thumb = thumb || ""; return { status: "success" };
+      });
+    }
+
+    // ---------- دليل الخدام (مستند لكل مرحلة؛ كل خادم بيكتب بياناته فيه) ----------
+    function svKey(stage) { return trim(stage) || "_admin"; }
+    function svEntry(u) {
+      return { uid: u.uid, name: u.name, username: u.username, role: u.role, stage: u.stage || "", cls: u.cls || "", birth: u.birth || "", phone: u.phone || "" };
+    }
+    function syncServantEntry(u) {
+      if (!u || !u.uid) return Promise.resolve();
+      var e = {}; e[u.uid] = svEntry(u);
+      return store.commit([{ op: "set", path: P("sv/" + svKey(u.stage)), data: { e: e }, merge: true }]).catch(function () {});
+    }
+    function roleLabel(e) { return e.role === ROLE_CLASS ? "خادم فصل " + (e.cls || "") : e.role; }
+    function getServantBirthdays(u, fromDate, toDate) {
+      if (u.role === ROLE_CLASS) return Promise.reject(FBError("مش من صلاحياتك"));
+      var from = birthMD(fromDate), to = birthMD(toDate);
+      var fromNum = from ? from.month * 100 + from.day : null, toNum = to ? to.month * 100 + to.day : null;
+      var keysP = u.role === ROLE_ADMIN ? getStructure().then(function (st) { return Object.keys(st).concat(["_admin"]); }) : Promise.resolve([u.stage]);
+      return keysP.then(function (keys) {
+        return Promise.all(keys.map(function (k) { return cget(P("sv/" + k)); }));
+      }).then(function (docs) {
+        var res = [];
+        docs.forEach(function (d) {
+          var e = (d && d.e) || {};
+          Object.keys(e).forEach(function (uid) {
+            var x = e[uid], md = birthMD(x.birth);
+            if (!md) return;
+            res.push({ name: x.name, username: x.username, roleLabel: roleLabel(x), stage: x.stage || "", day: md.day, month: md.month, monthName: MONTHS[md.month - 1], num: md.month * 100 + md.day });
+          });
+        });
+        if (fromNum !== null && toNum !== null) {
+          res = res.filter(function (r) { return fromNum <= toNum ? (r.num >= fromNum && r.num <= toNum) : (r.num >= fromNum || r.num <= toNum); });
+        }
+        var t = nowFn(), base = fromNum !== null ? fromNum : (t.getMonth() + 1) * 100 + t.getDate();
+        res.sort(function (a, b) { return ((a.num - base + 1300) % 1300) - ((b.num - base + 1300) % 1300); });
+        return res;
       });
     }
 
@@ -750,6 +792,7 @@
           case "searchStudents": return searchStudents(u, a[0], a[1]);
           case "addOrUpdateStudent": return saveStudent(u, a[0]);
           case "deleteStudent": return deleteStudent(u, a[0]);
+          case "getServantBirthdays": return getServantBirthdays(u, a[0], a[1]);
           case "getMyProfile": return getMyProfile(u);
           case "updateMyProfile": return updateMyProfile(u, a[0]);
           case "changePassword": return changePassword(u, a[0], a[1]);
