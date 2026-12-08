@@ -77,11 +77,11 @@ function fetchPending_() {
 self.addEventListener("push", function (e) {
   e.waitUntil(fetchPending_().then(function (items) {
     // لازم نعرض إشعار مع كل نبضة (شرط المتصفح). لو مفيش جديد بنعرض إشعار عام بيستبدل نفسه
-    if (!items.length) items = [{ title: "أسرة الرسل", body: "فيه تحديث جديد في التطبيق", tag: "asret-generic" }];
+    if (!items.length) items = [{ title: "khedma", body: "فيه تحديث جديد في التطبيق", tag: "asret-generic" }];
     return Promise.all(items.map(function (it) {
       var opts = { body: it.body || "", icon: "icon-192.png", badge: "icon-192.png", dir: "rtl", lang: "ar", data: { url: it.url || "./" } };
       if (it.tag === "asret-generic" || it.tag === "asret-multi") { opts.tag = it.tag; opts.renotify = true; }
-      return self.registration.showNotification(it.title || "أسرة الرسل", opts);
+      return self.registration.showNotification(it.title || "khedma", opts);
     }));
   }));
 });
