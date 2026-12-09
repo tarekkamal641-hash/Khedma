@@ -515,23 +515,32 @@
       });
     }
 
-    // ---------- الحضور (مستند لكل فصل في كل جمعة) ----------
-    function attPath(date, rid) { return P("att/" + date + "__" + rid); }
+    // ---------- الحضور (مستند لكل فصل في كل سنة خدمة: d = { تاريخ الجمعة: [معرّفات الحاضرين] }) ----------
+    function yearOfDate(iso) { var y = +iso.slice(0, 4), m = +iso.slice(5, 7); return m >= 10 ? y : y - 1; }
+    function attPath(year, rid) { return P("att/" + year + "__" + rid); }
     function getAttendanceDates(u) {
       var now = nowFn(), out = { today: isoDate(now), isFriday: now.getDay() === 5, canRecord: true, date: "", reason: "" };
       try { out.date = resolveAttendanceDate(u, now); } catch (e) { out.canRecord = false; out.reason = e.message; }
       return Promise.resolve(out);
     }
+    // الحضور المسجّل للفصول دي في سنة الخدمة: { rid: مستند }
+    function loadAtt(students, year) {
+      var rids = {}; students.forEach(function (x) { rids[x.rid] = true; });
+      return Promise.all(Object.keys(rids).map(function (rid) {
+        return cget(attPath(year, rid)).then(function (d) { return [rid, d || {}]; });
+      })).then(function (pairs) { var o = {}; pairs.forEach(function (p) { o[p[0]] = p[1]; }); return o; });
+    }
+    function presentSet(docs, rid, date) {
+      var set = {}, d = docs[rid] && docs[rid].d && docs[rid].d[date];
+      (d || []).forEach(function (sid) { set[sid] = true; });
+      return set;
+    }
     function getPresentOnDate(u, stage, cls) {
       var date;
       try { date = resolveAttendanceDate(u, nowFn()); } catch (e) { return Promise.resolve([]); }
       return loadStudents(u, stage, cls).then(function (students) {
-        var rids = {}; students.forEach(function (s) { rids[s.rid] = true; });
-        return Promise.all(Object.keys(rids).map(function (rid) {
-          return store.get(attPath(date, rid)).then(function (d) { return [rid, (d && d.present) || []]; });
-        })).then(function (pairs) {
-          var present = {}; pairs.forEach(function (p) { p[1].forEach(function (sid) { present[p[0] + "|" + sid] = true; }); });
-          return students.filter(function (s) { return present[s.rid + "|" + s.sid]; }).sort(byName).map(nameOf);
+        return loadAtt(students, yearOfDate(date)).then(function (docs) {
+          return students.filter(function (x) { return presentSet(docs, x.rid, date)[x.sid]; }).sort(byName).map(nameOf);
         });
       });
     }
@@ -561,15 +570,15 @@
         (unmarks || []).forEach(function (n) { var l = lookup[normalizeArabic(n)]; if (!l) { notFound.push(n); return; } l.forEach(function (s) { slot(s).rem.push(s.sid); }); unmarked.push(trim(n)); });
         var ops = [];
         Object.keys(byRid).forEach(function (rid) {
-          var b = byRid[rid], base = { svc: SVC, date: date, stage: b.stage, cls: b.cls, clsKey: clsKey(b.cls) };
-          if (b.add.length) { var d1 = {}; for (var k in base) d1[k] = base[k]; d1.present = UNION(b.add); ops.push({ op: "set", path: attPath(date, rid), data: d1, merge: true }); }
+          var b = byRid[rid], yr = yearOfDate(date), base = { svc: SVC, y: yr, stage: b.stage, cls: b.cls, clsKey: clsKey(b.cls) };
+          if (b.add.length) { var d1 = {}; for (var k in base) d1[k] = base[k]; d1.d = {}; d1.d[date] = UNION(b.add); ops.push({ op: "set", path: attPath(yr, rid), data: d1, merge: true }); }
           if (b.rem.length) {
-            var d2 = {}; for (var k2 in base) d2[k2] = base[k2]; d2.present = REMOVE(b.rem);
-            ops.push({ op: "set", path: attPath(date, rid), data: d2, merge: true });
+            var d2 = {}; for (var k2 in base) d2[k2] = base[k2]; d2.d = {}; d2.d[date] = REMOVE(b.rem);
+            ops.push({ op: "set", path: attPath(yr, rid), data: d2, merge: true });
           }
         });
         if (!ops.length) return { status: "success", date: date, marked: marked, unmarked: unmarked, notFound: notFound };
-        return store.commit(ops).then(function () { return { status: "success", date: date, marked: marked, unmarked: unmarked, notFound: notFound }; });
+        return commit(ops).then(function () { return { status: "success", date: date, marked: marked, unmarked: unmarked, notFound: notFound }; });
       });
     }
 
@@ -664,6 +673,184 @@
           if (!ops.length) return res;
           return commit(ops).then(function () { return res; });
         });
+      });
+    }
+
+    // ---------- الإحصائيات ----------
+    var STAGE_ORDER = ["أولى ثانوي", "ثانية ثانوي", "ثالثة ثانوي"];
+    function stageIdx(st) { var i = STAGE_ORDER.indexOf(st); return i === -1 ? 99 : i; }
+    function r1(x) { return Math.round(x * 10) / 10; }
+    function pastFridays(now) { var today = isoDate(now); return serviceYearFridays(serviceYearStart(now)).filter(function (x) { return x <= today; }); }
+    function dmLabel(iso) { return (+iso.slice(8, 10)) + "/" + (+iso.slice(5, 7)); }
+
+    function statsScope(u, kind, key, stageHint) {
+      var isAdmin = u.role === ROLE_ADMIN, isClass = u.role === ROLE_CLASS, stage, cls;
+      if (kind === "class") { cls = isClass ? u.cls : trim(key); stage = isAdmin ? trim(stageHint) : u.stage; if (!cls) return null; }
+      else if (kind === "stage") { if (isClass) throw FBError("مش من صلاحياتك"); stage = isAdmin ? trim(key) : u.stage; cls = ""; if (!stage) return null; }
+      else if (kind === "service") { if (!isAdmin) throw FBError("مش من صلاحياتك"); stage = ""; cls = ""; }
+      else throw FBError("نوع الإحصائية غير معروف");
+      return { stage: stage, cls: cls };
+    }
+    function getAttendanceDay(u, kind, key, iso, col, stageHint) {
+      var sc;
+      try { sc = statsScope(u, kind, key, stageHint); } catch (e) { return Promise.reject(e); }
+      if (!sc) return Promise.resolve({ present: 0, total: 0, groups: [] });
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return Promise.reject(FBError("اليوم ده مش موجود"));
+      if (iso > isoDate(nowFn())) return Promise.reject(FBError("اليوم ده لسه مجاش"));
+      return loadStudents(u, sc.stage, sc.cls).then(function (students) {
+        return loadAtt(students, yearOfDate(iso)).then(function (docs) {
+          var groups = {}, present = 0;
+          students.forEach(function (x) {
+            if (!presentSet(docs, x.rid, iso)[x.sid]) return;
+            present++;
+            var stg = x.rec["المرحلة"] || "", cl = x.rec["الفصل"] || "";
+            var label = kind === "service" ? ((stg || "-") + " · " + (cl || "-")) : (cl || "-");
+            (groups[label] = groups[label] || { label: label, so: stageIdx(stg), names: [] }).names.push(nameOf(x));
+          });
+          var list = Object.keys(groups).map(function (k) { groups[k].names.sort(function (a, b) { return a.localeCompare(b, "ar"); }); return groups[k]; });
+          list.sort(function (a, b) { return (kind === "service" && a.so !== b.so) ? a.so - b.so : a.label.localeCompare(b.label, "ar"); });
+          return { month: iso, day: +iso.slice(8, 10), present: present, total: students.length, groups: list.map(function (g) { return { label: g.label, names: g.names }; }) };
+        });
+      });
+    }
+    function getStatsDashboard(u, stageArg, clsArg) {
+      var isAdmin = u.role === ROLE_ADMIN, isClass = u.role === ROLE_CLASS;
+      var stage = isAdmin ? trim(stageArg) : u.stage, cls = isClass ? u.cls : trim(clsArg);
+      var kind = cls ? "class" : (stage ? "stage" : "service"), key = cls ? cls : stage;
+      var now = nowFn(), year = serviceYearStart(now), fridays = pastFridays(now);
+      return loadStudents(u, stage, cls).then(function (students) {
+        return loadAtt(students, year).then(function (docs) {
+          var weeks = [], agg = {};
+          fridays.forEach(function (iso) {
+            var present = 0, per = {};
+            students.forEach(function (x) {
+              var gk = kind === "service" ? (x.rec["المرحلة"] + "|" + x.rec["الفصل"]) : x.rec["الفصل"];
+              var a = per[gk] = per[gk] || { p: 0, t: 0, st: x.rec["المرحلة"] || "", cl: x.rec["الفصل"] || "" };
+              a.t++;
+              if (presentSet(docs, x.rid, iso)[x.sid]) { present++; a.p++; }
+            });
+            if (!present) return;
+            weeks.push({ month: iso, col: 0, day: +iso.slice(8, 10), ts: new Date(iso + "T00:00:00").getTime(), iso: iso, label: dmLabel(iso),
+                         present: present, total: students.length, percentage: r1(present / students.length * 100) });
+            Object.keys(per).forEach(function (gk) { var a = per[gk], g = agg[gk] = agg[gk] || { st: a.st, cl: a.cl, p: 0, t: 0 }; g.p += a.p; g.t += a.t; });
+          });
+          var sumP = 0, sumT = 0, best = null;
+          weeks.forEach(function (w) { sumP += w.present; sumT += w.total; if (!best || w.percentage > best.percentage) best = w; });
+          var avg = sumT ? r1(sumP / sumT * 100) : 0;
+          var classes = kind === "class" ? [] : Object.keys(agg).map(function (gk) {
+            var g = agg[gk];
+            return { stage: g.st, cls: g.cl, stageOrder: stageIdx(g.st), label: kind === "service" ? ((g.st || "-") + " · " + (g.cl || "-")) : (g.cl || "-"), percentage: g.t ? r1(g.p / g.t * 100) : 0 };
+          }).sort(function (a, b) { return (a.stageOrder - b.stageOrder) || a.label.localeCompare(b.label, "ar"); });
+          return { kind: kind, key: key, stage: stage, cls: cls, label: cls ? cls : (stage ? stage : "كل الخدمة"), weeks: weeks, avg: avg,
+                   absence: weeks.length ? r1(100 - avg) : 0, best: best ? { iso: best.iso, label: best.label, percentage: best.percentage } : null, classes: classes };
+        });
+      });
+    }
+    // مخدوم واحد: الجمع اللي اتعقدت (حد من فصله حضر فيها) وحضوره فيها
+    function studentSessions(x, now) {
+      var year = serviceYearStart(now), list = pastFridays(now);
+      return loadAtt([x], year).then(function (docs) {
+        var held = {}, d = (docs[x.rid] && docs[x.rid].d) || {};
+        return list.map(function (iso) {
+          var arr = d[iso] || [];
+          return { iso: iso, mark: arr.length ? (arr.indexOf(x.sid) !== -1 ? "p" : "a") : "n" };
+        });
+      });
+    }
+    function findOne(u, name, stage) {
+      return searchStudents(u, name, stage).then(function (recs) {
+        return recs;
+      });
+    }
+    function locate(u, rec) {
+      var rid = ridOf(rec["المرحلة"], rec["الفصل"]);
+      return cget(P("rosters/" + rid)).then(function (d) {
+        var st = (d && d.students) || {}, sid = null, n = normalizeArabic(rec["الاسم"]);
+        Object.keys(st).forEach(function (k) { if (!sid && normalizeArabic(st[k]["الاسم"]) === n) sid = k; });
+        if (!sid) return null;
+        return { sid: sid, rid: rid, rec: st[sid] };
+      });
+    }
+    function getStudentStats(u, name) {
+      return findOne(u, name, "").then(function (recs) {
+        if (recs.length > 1) return { found: false, ambiguous: recs.map(function (r) { return r["الاسم"]; }) };
+        if (!recs.length) return { found: false };
+        return locate(u, recs[0]).then(function (x) {
+          if (!x) return { found: false };
+          return studentSessions(x, nowFn()).then(function (ss) {
+            var p = 0, a = 0; ss.forEach(function (s) { if (s.mark === "p") p++; else if (s.mark === "a") a++; });
+            return { found: true, name: nameOf(x), present: p, absent: a, percentage: (p + a) ? r1(p / (p + a) * 100) : 0 };
+          });
+        });
+      });
+    }
+    function getStudentAttendanceCard(u, name, stage) {
+      var n = normalizeArabic(name);
+      return findOne(u, name, stage).then(function (recs) {
+        var rec = recs.filter(function (r) { return normalizeArabic(r["الاسم"]) === n; })[0];
+        if (!rec) return { found: false };
+        return locate(u, rec).then(function (x) {
+          if (!x) return { found: false };
+          return studentSessions(x, nowFn()).then(function (ss) {
+            var p = 0, a = 0, byMonth = {}, order = [];
+            ss.forEach(function (s) {
+              if (s.mark === "p") p++; else if (s.mark === "a") a++;
+              var k = s.iso.slice(0, 7); if (!byMonth[k]) { byMonth[k] = { list: [], p: 0, a: 0 }; order.push(k); }
+              byMonth[k].list.push({ day: +s.iso.slice(8, 10), mark: s.mark });
+              if (s.mark === "p") byMonth[k].p++; else if (s.mark === "a") byMonth[k].a++;
+            });
+            var lastMonth = null;
+            order.forEach(function (k) { var m = byMonth[k]; if (m.p + m.a > 0) lastMonth = { label: MONTHS[+k.slice(5, 7) - 1] + " " + k.slice(0, 4), sessions: m.list, present: m.p, absent: m.a }; });
+            return { found: true, name: nameOf(x), present: p, absent: a, percentage: (p + a) ? r1(p / (p + a) * 100) : 0, month: lastMonth };
+          });
+        });
+      });
+    }
+    function getReportMonths() {
+      var now = nowFn(), start = serviceYearStart(now), out = [];
+      for (var i = 0; i < 12; i++) {
+        var idx = (9 + i) % 12, y = idx >= 9 ? start : start + 1;
+        if (new Date(y, idx, 1) > now) break;
+        out.push({ key: y + "-" + (idx + 1 < 10 ? "0" : "") + (idx + 1), label: MONTHS[idx] + " " + y });
+      }
+      return out.reverse();
+    }
+    function monthAttendance(u, monthKey) {
+      var now = nowFn(), key = trim(monthKey) || (now.getFullYear() + "-" + (now.getMonth() + 1 < 10 ? "0" : "") + (now.getMonth() + 1));
+      var months = getReportMonths(), month = months.filter(function (m) { return m.key === key; })[0];
+      if (!month) return Promise.reject(FBError("الشهر ده مش متاح"));
+      var y = +key.slice(0, 4), idx = +key.slice(5, 7) - 1, today = isoDate(now);
+      var days = [];
+      for (var d = 1; d <= 31; d++) { var dt = new Date(y, idx, d); if (dt.getMonth() !== idx) break; if (dt.getDay() === 5) days.push(d); }
+      var isos = days.map(function (d) { return key + "-" + (d < 10 ? "0" : "") + d; });
+      return loadStudents(u, "", "").then(function (students) {
+        return loadAtt(students, yearOfDate(key + "-01")).then(function (docs) {
+          var heldRid = {}, heldAny = {};
+          isos.forEach(function (iso) {
+            if (iso > today) return;
+            Object.keys(docs).forEach(function (rid) { var arr = docs[rid].d && docs[rid].d[iso]; if (arr && arr.length) { heldRid[rid + "|" + iso] = true; heldAny[iso] = true; } });
+          });
+          var out = students.map(function (x) {
+            var pr = 0, ab = 0, set = {};
+            var marks = isos.map(function (iso) {
+              if (!heldRid[x.rid + "|" + iso]) return "n";
+              if (presentSet(docs, x.rid, iso)[x.sid]) { pr++; return "p"; }
+              ab++; return "a";
+            });
+            return { name: nameOf(x), stage: x.rec["المرحلة"] || "", cls: x.rec["الفصل"] || "", phone: x.rec["رقم التليفون"] || "", marks: marks, present: pr, absent: ab, pct: (pr + ab) ? pr / (pr + ab) : null };
+          });
+          out.sort(function (a, b) { return a.name.localeCompare(b.name, "ar"); });
+          return { monthKey: key, monthName: MONTHS[idx], monthLabel: month.label, months: months,
+                   fridays: days.map(function (d, i) { return { day: d, date: isos[i], held: !!heldAny[isos[i]] }; }), students: out };
+        });
+      });
+    }
+    function getMonthlyReport(u, monthKey) {
+      return monthAttendance(u, monthKey).then(function (att) {
+        att.students.forEach(function (s) { s.visitDate = ""; s.visitType = ""; s.comment = ""; });
+        att.students.sort(function (a, b) { return (stageIdx(a.stage) - stageIdx(b.stage)) || a.cls.localeCompare(b.cls, "ar") || a.name.localeCompare(b.name, "ar"); });
+        att.scope = u.role === ROLE_ADMIN ? "كل الخدمة" : (u.role === ROLE_STAGE ? u.stage : u.stage + " - " + u.cls);
+        return att;
       });
     }
 
@@ -793,6 +980,13 @@
           case "addOrUpdateStudent": return saveStudent(u, a[0]);
           case "deleteStudent": return deleteStudent(u, a[0]);
           case "getServantBirthdays": return getServantBirthdays(u, a[0], a[1]);
+          case "getStatsDashboard": return getStatsDashboard(u, a[0], a[1]);
+          case "getAttendanceDay": return getAttendanceDay(u, a[0], a[1], a[2], a[3], a[4]);
+          case "getStudentStats": return getStudentStats(u, a[0]);
+          case "getStudentAttendanceCard": return getStudentAttendanceCard(u, a[0], a[1]);
+          case "getReportMonths": return Promise.resolve(getReportMonths());
+          case "getStudentsMonthAttendance": return monthAttendance(u, a[0]);
+          case "getMonthlyReport": return getMonthlyReport(u, a[0]);
           case "getMyProfile": return getMyProfile(u);
           case "updateMyProfile": return updateMyProfile(u, a[0]);
           case "changePassword": return changePassword(u, a[0], a[1]);
